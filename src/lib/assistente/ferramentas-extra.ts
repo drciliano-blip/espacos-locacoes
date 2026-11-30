@@ -10,6 +10,7 @@ import { canAccess, veValoresAReceber } from '@/lib/auth'
 import { DIVISAO_SOCIOS } from '@/lib/socios-config'
 import type { NivelAcesso } from '@/types'
 import { conferirMes, type AlteracoesEvento } from './ferramentas'
+import { montarPagamentoStaff } from './pagamento-staff'
 import {
   ISO, LIMITE, arred, br, brl, dias, filtroEspaco, fimDoMes, hojeSP, juntar, norm, parecido, somarDias, texto, todasAsLinhas,
   type Ferramenta,
@@ -28,6 +29,80 @@ const NAO_OPERACIONAL = ['fundo_caixa', 'retirada_socio', 'obra']
 
 export const FERRAMENTAS_EXTRA: Record<string, Ferramenta> = {
   // ─── Onda 1 ────────────────────────────────────────────────────────────────
+
+  preparar_pagamento_staff: {
+    pode: r => r === 'admin' || r === 'financeiro' || r === 'operacional',
+    definicao: {
+      name: 'preparar_pagamento_staff',
+      description: 'Monta o documento de PAGAMENTO DO STAFF de um evento (controladores de acesso, seguranças, bombeiros, limpeza, bar, ambulância etc.) e mostra um cartão com o botão "Gerar PDF". Use sempre que pedirem PDF/relatório/recibo de pagamento de staff ou equipe. Diária vale até 8 h; a hora extra é 1/8 da diária, salvo valor_hora_extra informado. Item de valor fechado (ex.: ambulância) vai com horas_extras 0. Com evento_id (ache com consultar_agenda), os dados do evento vêm do sistema. Se faltar quantidade, função ou valor, pergunte antes. Este é o ÚNICO jeito de gerar esse PDF.',
+      input_schema: {
+        type: 'object',
+        properties: {
+          evento_id: { type: 'string', description: 'Opcional: id do evento (consultar_agenda)' },
+          cliente: { type: 'string' }, nome_evento: { type: 'string' }, data: { type: 'string', description: 'AAAA-MM-DD' },
+          espaco: { type: 'string' }, horario: { type: 'string', description: 'Ex.: 22:00 às 07:00' }, publico: { type: 'integer' },
+          itens: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                funcao: { type: 'string' }, quantidade: { type: 'integer' }, diaria: { type: 'number', description: 'R$ por pessoa (até 8 h)' },
+                horas_extras: { type: 'number', description: 'Horas extras por pessoa (0 se não tiver)' },
+                valor_hora_extra: { type: 'number', description: 'Só se for diferente de 1/8 da diária' },
+                recebedor: { type: 'string', description: 'Nome de quem recebe por este item (igual ao nome em recebedores)' },
+              },
+              required: ['funcao', 'quantidade', 'diaria'],
+            },
+          },
+          recebedores: {
+            type: 'array',
+            description: 'Dados de pagamento de cada pessoa ou empresa que recebe',
+            items: {
+              type: 'object',
+              properties: {
+                nome: { type: 'string' }, referente: { type: 'string', description: 'Ex.: 6 controladores de acesso e 4 bombeiros' },
+                documento: { type: 'string', description: 'CPF ou CNPJ' }, banco: { type: 'string' }, agencia: { type: 'string' }, conta: { type: 'string' }, pix: { type: 'string', description: 'Chave PIX com o tipo (ex.: telefone 11981792266)' },
+              },
+              required: ['nome'],
+            },
+          },
+          observacoes: { type: 'string' },
+        },
+        required: ['itens'],
+      },
+    },
+    async executar(sb, e, { acoes }) {
+      let evento = { cliente: texto(e.cliente), nome: texto(e.nome_evento) || undefined, data: ISO.test(texto(e.data)) ? texto(e.data) : undefined, espaco: texto(e.espaco) || undefined, horario: texto(e.horario) || undefined, publico: numero(e.publico) }
+      if (texto(e.evento_id)) {
+        const { data: ev } = await sb.from('eventos').select('cliente, nome_evento, data, espaco_id, hora_inicio, hora_fim, numero_pessoas').eq('id', texto(e.evento_id)).maybeSingle()
+        if (ev) {
+          const { nomes } = await filtroEspaco(sb, undefined)
+          const h = (x: unknown) => String(x ?? '').slice(0, 5)
+          evento = {
+            cliente: evento.cliente || ev.cliente, nome: evento.nome || ev.nome_evento || undefined, data: evento.data || ev.data,
+            espaco: evento.espaco || nomes.get(ev.espaco_id), publico: evento.publico ?? ev.numero_pessoas ?? undefined,
+            horario: evento.horario || (ev.hora_inicio && !h(ev.hora_inicio).startsWith('00:00') ? `${h(ev.hora_inicio)} às ${h(ev.hora_fim)}` : undefined),
+          }
+        }
+      }
+      const itens = (Array.isArray(e.itens) ? e.itens : []).map(i => i as Record<string, unknown>).map(i => ({
+        funcao: texto(i.funcao), quantidade: numero(i.quantidade) ?? 0, diaria: numero(i.diaria) ?? 0,
+        horas_extras: numero(i.horas_extras), valor_hora_extra: numero(i.valor_hora_extra), recebedor: texto(i.recebedor) || undefined,
+      }))
+      if (!itens.some(i => i.funcao && i.quantidade > 0 && i.diaria > 0)) throw new Error('Informe pelo menos uma função com quantidade e valor.')
+      const recebedores = (Array.isArray(e.recebedores) ? e.recebedores : []).map(r => r as Record<string, unknown>).filter(r => texto(r.nome)).map(r => ({
+        nome: texto(r.nome), referente: texto(r.referente) || undefined, documento: texto(r.documento) || undefined,
+        banco: texto(r.banco) || undefined, agencia: texto(r.agencia) || undefined, conta: texto(r.conta) || undefined, pix: texto(r.pix) || undefined,
+      }))
+      const documento = montarPagamentoStaff({ evento: { ...evento, cliente: evento.cliente || 'Evento' }, itens, recebedores, observacoes: texto(e.observacoes) || undefined })
+      acoes.push({ tipo: 'pagamento_staff', documento, resumo: `Pagamento de staff · ${documento.evento.nome || documento.evento.cliente}${documento.evento.data ? ` · ${br(documento.evento.data)}` : ''} · ${brl(documento.total)}` })
+      return {
+        ok: true, total: documento.total,
+        itens: documento.itens.map(i => `${i.quantidade} × ${i.funcao}: ${brl(i.valorPorPessoa)} por pessoa (diária ${brl(i.diaria)} + ${i.horasExtras} h extra × ${brl(i.valorHoraExtra)}) = ${brl(i.subtotal)}`),
+        mensagem: 'Cartão mostrado: o PDF sai quando a pessoa tocar em "Gerar PDF". Diga isso; não diga que o PDF já foi gerado nem invente nome de arquivo.',
+      }
+    },
+  },
 
   editar_evento: {
     pode: r => r !== 'socio' && r !== 'visualizador' && (canAccess(r, 'agenda') || canAccess(r, 'eventos')),
