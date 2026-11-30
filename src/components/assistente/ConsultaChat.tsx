@@ -215,15 +215,9 @@ export default function ConsultaChat({ role, autor, tela, compacto, pedido, onPe
           <div className="flex h-full flex-col items-center justify-center gap-3 px-2 text-center">
             <Sparkles className="h-8 w-8 text-[#9A7937]" />
             <p className="text-xl font-semibold text-app-text">Como posso ajudar?</p>
-            <p className="max-w-sm text-sm text-app-muted">Escreva ou fale o que precisa. Eu faço a tarefa e pergunto o que faltar. Nada é gravado sem você confirmar.</p>
-            <div className="mt-2 grid w-full max-w-md gap-2">
-              {onNovoOrcamento && (
-                <button type="button" onClick={onNovoOrcamento} className="rounded-xl border border-app-border2 px-4 py-3 text-left text-sm font-medium text-app-text">Fazer um orçamento</button>
-              )}
-              {(SUGESTOES[role] ?? SUGESTOES.operacional).slice(0, onNovoOrcamento ? 3 : 4).map(s => (
-                <button key={s} type="button" onClick={() => perguntar(s)} className="rounded-xl border border-app-border2 px-4 py-3 text-left text-sm text-app-text">{s}</button>
-              ))}
-            </div>
+            {onNovoOrcamento && (
+              <button type="button" onClick={onNovoOrcamento} className="mt-2 rounded-full border border-app-border2 px-4 py-2 text-sm text-app-text">Fazer um orçamento</button>
+            )}
           </div>
         )}
         {bolhas.length === 0 && !limpo && (
