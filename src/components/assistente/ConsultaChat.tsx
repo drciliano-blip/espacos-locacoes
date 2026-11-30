@@ -6,7 +6,7 @@
 // voltam como cartão e só acontecem com o clique em Confirmar.
 
 import { useEffect, useRef, useState } from 'react'
-import { Loader2, Send, CalendarClock, CheckCircle2, RotateCcw } from 'lucide-react'
+import { Sparkles, Loader2, Send, CalendarClock, CheckCircle2, RotateCcw } from 'lucide-react'
 import type Anthropic from '@anthropic-ai/sdk'
 import { formatCurrency, mensagemDeErro } from '@/lib/utils'
 import { useEventos } from '@/contexts/EventosContext'
@@ -57,8 +57,12 @@ const CHAVE = 'assistente-consulta-v1'
 
 // pedido: frase vinda de fora (ex.: uma recomendação do resumo do assistente),
 // enviada assim que o chat abre; onPedidoUsado avisa para não mandar de novo.
-export default function ConsultaChat({ role, autor, tela, compacto, pedido, onPedidoUsado }: {
+// limpo: modo "chat simples" da página do Assistente (sem barra de instruções;
+// a tela vazia mostra só "Como posso ajudar?" e atalhos). reiniciar: quando o
+// número muda, começa uma conversa nova. onNovoOrcamento: atalho "Fazer um orçamento".
+export default function ConsultaChat({ role, autor, tela, compacto, pedido, onPedidoUsado, limpo, reiniciar, onNovoOrcamento }: {
   role: NivelAcesso; autor?: string; tela?: string; compacto?: boolean; pedido?: string; onPedidoUsado?: () => void
+  limpo?: boolean; reiniciar?: number; onNovoOrcamento?: () => void
 }) {
   const { addEvento } = useEventos()
   const [bolhas, setBolhas] = useState<Bolha[]>([])
@@ -190,16 +194,39 @@ export default function ConsultaChat({ role, autor, tela, compacto, pedido, onPe
     try { sessionStorage.removeItem(CHAVE) } catch { /* ignora */ }
   }
 
+  // "Nova conversa" vindo da página (botão no topo).
+  const reiniciouEm = useRef(reiniciar)
+  useEffect(() => {
+    if (reiniciar === reiniciouEm.current) return
+    reiniciouEm.current = reiniciar
+    queueMicrotask(limpar)
+  }, [reiniciar])
+
   return (
-    <div className={`flex flex-col bg-app-surface ${compacto ? 'h-full' : 'min-h-[60vh] rounded-xl border border-app-border'}`}>
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-app-border px-4 py-2.5">
+    <div className={`flex flex-col bg-app-surface ${compacto || limpo ? 'h-full' : 'min-h-[60vh] rounded-xl border border-app-border'} ${limpo ? 'rounded-2xl border border-app-border' : ''}`}>
+      {!limpo && <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-app-border px-4 py-2.5">
         <p className="min-w-0 basis-full text-xs text-app-muted sm:basis-0 sm:flex-1 sm:text-sm">Tire dúvidas, consulte agenda e financeiro ou peça tarefas. A IA usa o seu nível de acesso e não altera nada sozinha.</p>
         {role === 'admin' && <button type="button" onClick={testar} disabled={testando} className="shrink-0 text-xs text-app-muted underline disabled:opacity-50">{testando ? 'Testando…' : 'Testar a IA'}</button>}
         {bolhas.length > 0 && <button type="button" onClick={limpar} className="inline-flex shrink-0 items-center gap-1 text-xs text-app-muted"><RotateCcw className="h-3.5 w-3.5" /> Nova conversa</button>}
-      </div>
+      </div>}
 
       <div className="flex-1 space-y-3 overflow-y-auto p-4">
-        {bolhas.length === 0 && (
+        {bolhas.length === 0 && limpo && (
+          <div className="flex h-full flex-col items-center justify-center gap-3 px-2 text-center">
+            <Sparkles className="h-8 w-8 text-[#9A7937]" />
+            <p className="text-xl font-semibold text-app-text">Como posso ajudar?</p>
+            <p className="max-w-sm text-sm text-app-muted">Escreva ou fale o que precisa. Eu faço a tarefa e pergunto o que faltar. Nada é gravado sem você confirmar.</p>
+            <div className="mt-2 grid w-full max-w-md gap-2">
+              {onNovoOrcamento && (
+                <button type="button" onClick={onNovoOrcamento} className="rounded-xl border border-app-border2 px-4 py-3 text-left text-sm font-medium text-app-text">Fazer um orçamento</button>
+              )}
+              {(SUGESTOES[role] ?? SUGESTOES.operacional).slice(0, onNovoOrcamento ? 3 : 4).map(s => (
+                <button key={s} type="button" onClick={() => perguntar(s)} className="rounded-xl border border-app-border2 px-4 py-3 text-left text-sm text-app-text">{s}</button>
+              ))}
+            </div>
+          </div>
+        )}
+        {bolhas.length === 0 && !limpo && (
           <div className="space-y-2">
             <p className="text-xs text-app-muted">Exemplos:</p>
             <div className="flex flex-wrap gap-2">

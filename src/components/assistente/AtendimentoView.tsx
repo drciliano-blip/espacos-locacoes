@@ -8,7 +8,7 @@
 // só acontecem com o clique de quem está atendendo e usam as permissões dele.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Sparkles, Loader2, FileDown, Copy, Plus, Trash2, CalendarCheck, CalendarX, AlertTriangle, CalendarClock, CheckCircle2, Send, MessageSquareText } from 'lucide-react'
+import { Sparkles, Loader2, FileDown, Copy, Plus, Trash2, CalendarCheck, CalendarX, AlertTriangle, CalendarClock, CheckCircle2, Send, MessageSquareText, MoreHorizontal, HandHeart } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { formatCurrency, mensagemDeErro } from '@/lib/utils'
 import { carregarTabelas, opcoesDaTabela, sugerirFaixa, type BuffetTabela } from '@/lib/buffet'
@@ -25,7 +25,7 @@ import { useEventos } from '@/contexts/EventosContext'
 import { useEspacos } from '@/contexts/EspacosContext'
 import NovoEventoModal from '@/components/eventos/NovoEventoModal'
 import type { Espaco, Evento } from '@/types'
-import { questionario } from '@/lib/assistente/roteiro'
+import { mensagemInicial as mensagemDeBoasVindas } from '@/lib/assistente/roteiro'
 import PropostaAssistente from './PropostaAssistente'
 import { pedirAoVivo, type AoVivo } from '@/lib/assistente/pedir-ao-vivo'
 import CartaoAcaoSistema, { type AcaoSistema } from './CartaoAcaoSistema'
@@ -94,6 +94,7 @@ export default function AtendimentoView({ atendimento, autor, podeExcluir, onAtu
   const { espacosConfig } = useEspacos()
 
   const [pensando, setPensando] = useState(false)
+  const [menu, setMenu] = useState(false)
   const [vivo, setVivo] = useState<AoVivo>({ texto: '', etapa: '' })
   // A lista mais recente de mensagens (o chat pode receber mensagens do cliente enquanto a IA responde).
   const ultimas = useRef<Mensagem[]>([])
@@ -364,8 +365,6 @@ export default function AtendimentoView({ atendimento, autor, podeExcluir, onAtu
   }, [imprimindo])
 
   const pronto = !!espaco
-  const perguntas = questionario(dados, espaco?.nome)
-  const faltam = perguntas.filter(p => !p.resposta)
 
   useEffect(() => { fimChat.current?.scrollIntoView({ behavior: 'smooth', block: 'end', inline: 'nearest' }) }, [mensagens.length, pensando])
   useEffect(() => { if (vivo.texto) fimChat.current?.scrollIntoView({ block: 'end', inline: 'nearest' }) }, [vivo.texto])
@@ -434,29 +433,37 @@ export default function AtendimentoView({ atendimento, autor, podeExcluir, onAtu
   const ehRascunho = (m: Mensagem) => m.tipo === 'rascunho_cliente' || (m.autor === 'assistente' && !m.tipo && m.enviada !== undefined)
 
   return (
-    <div className="flex min-h-[60vh] flex-col">
-      <div className="print:hidden flex flex-wrap items-center justify-between gap-2 border-b border-app-border pb-3">
+    <div className="flex min-h-full flex-col">
+      {/* Cabeçalho enxuto: cliente e resumo numa linha; o resto fica no "⋯". */}
+      <div className="print:hidden flex items-start justify-between gap-2 border-b border-app-border pb-2">
         <div className="min-w-0">
-          <h2 className="text-lg font-semibold leading-tight text-app-text [overflow-wrap:anywhere]">{titulo}</h2>
+          <h2 className="text-base font-semibold leading-tight text-app-text [overflow-wrap:anywhere]">{titulo}</h2>
           <p className="mt-0.5 text-xs text-app-muted">
-            {espaco ? `${espaco.nome} · ` : ''}{dados.data ? `${br(dados.data)} · ` : ''}{dados.convidados ? `${dados.convidados} pessoas · ` : ''}
-            {espaco ? `Locação ${formatCurrency(totalLoc)}` : 'sem espaço'}{totalServ ? ` · Serviços ${formatCurrency(totalServ)}` : ''}
+            {[espaco?.nome, dados.data ? br(dados.data) : null, dados.convidados ? `${dados.convidados} pessoas` : null, espaco && totalLoc ? formatCurrency(totalLoc + totalServ) : null].filter(Boolean).join(' · ') || 'Orçamento novo'}
+            {' · '}<span className={`rounded-full px-1.5 py-0.5 text-[11px] ${STATUS_ATENDIMENTO[status].cls}`}>{status === 'enviado' ? 'Enviado' : STATUS_ATENDIMENTO[status].label}</span>
           </p>
         </div>
-        <div className="flex w-full items-center gap-2 sm:w-auto">
+        <div className="relative flex shrink-0 items-center gap-1.5">
           <button type="button" className={btnSec} onClick={() => setVerOrcamento(true)}><FileDown className="h-4 w-4" /> Orçamento</button>
-          <select className={`${inputCls} min-w-0 flex-1 sm:w-auto sm:flex-none`} value={status} onChange={e => mudarStatus(e.target.value as StatusAtendimento)} aria-label="Situação do atendimento">
-            {(Object.keys(STATUS_ATENDIMENTO) as StatusAtendimento[]).map(s => <option key={s} value={s}>{s === 'enviado' ? 'Enviado' : STATUS_ATENDIMENTO[s].label}</option>)}
-          </select>
-          {podeExcluir && (
-            <button type="button" className={btnSec} aria-label="Excluir atendimento" onClick={() => { if (window.confirm('Excluir este atendimento e toda a conversa? Não dá para desfazer.')) onExcluir() }}>
-              <Trash2 className="h-4 w-4" />
-            </button>
+          <button type="button" className={btnSec} aria-label="Mais opções" onClick={() => setMenu(m => !m)}><MoreHorizontal className="h-4 w-4" /></button>
+          {menu && (
+            <>
+              <div className="fixed inset-0 z-20" onClick={() => setMenu(false)} />
+              <div className="absolute right-0 top-full z-30 mt-1 w-56 space-y-2 rounded-xl border border-app-border2 bg-app-surface p-3 shadow-xl">
+                <label className="block text-xs text-app-muted">Situação
+                  <select className={`${inputCls} mt-1`} value={status} onChange={e => { mudarStatus(e.target.value as StatusAtendimento); setMenu(false) }}>
+                    {(Object.keys(STATUS_ATENDIMENTO) as StatusAtendimento[]).map(s => <option key={s} value={s}>{STATUS_ATENDIMENTO[s].label}</option>)}
+                  </select>
+                </label>
+                {podeExcluir && (
+                  <button type="button" className="flex w-full items-center gap-1.5 rounded-lg px-1 py-1.5 text-sm text-red-600" onClick={() => { setMenu(false); if (window.confirm('Excluir este atendimento e toda a conversa? Não dá para desfazer.')) onExcluir() }}>
+                    <Trash2 className="h-4 w-4" /> Excluir atendimento
+                  </button>
+                )}
+              </div>
+            </>
           )}
         </div>
-        {faltam.length > 0 && faltam.length < 5 && (
-          <p className="w-full text-xs text-amber-700">Falta do cliente: {faltam.map(p => p.pergunta.toLowerCase()).join(', ')}</p>
-        )}
       </div>
 
       <div className="print:hidden flex-1 space-y-4 py-4">
@@ -543,6 +550,14 @@ export default function AtendimentoView({ atendimento, autor, podeExcluir, onAtu
         <div ref={fimChat} />
       </div>
 
+      {!pensando && mensagens.length <= 2 && !mensagens.some(m => m.tipo === 'rascunho_cliente') && (
+        <div className="print:hidden mb-2 flex flex-wrap gap-2">
+          <button type="button" className={btnSec}
+            onClick={() => gravarMensagens([...mensagens, { ...novaMensagem('assistente', mensagemDeBoasVindas(autor), autor), tipo: 'rascunho_cliente', enviada: false }])}>
+            <HandHeart className="h-4 w-4" /> Mensagem de boas-vindas para o cliente
+          </button>
+        </div>
+      )}
       <form className="print:hidden sticky bottom-0 z-10 flex items-end gap-2 rounded-2xl border border-app-border2 bg-app-surface p-2 shadow-lg" onSubmit={e => { e.preventDefault(); enviarChat() }}>
         <textarea
           className="max-h-40 min-h-[44px] flex-1 resize-none bg-transparent px-2 py-2 text-sm text-app-text focus:outline-none"
