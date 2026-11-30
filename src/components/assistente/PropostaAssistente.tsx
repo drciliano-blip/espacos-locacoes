@@ -8,13 +8,11 @@
 
 import { formatCurrency } from '@/lib/utils'
 import type { TabelaEspaco } from '@/lib/assistente/tabelas-espacos'
-import { br, dataLocal, type DadosEvento, type LinhaOrcamento, type Parcela } from '@/lib/assistente/orcamento'
+import { br, type DadosEvento, type LinhaOrcamento, type Parcela, datasPorExtenso, diasDoEvento } from '@/lib/assistente/orcamento'
 
 const NAVY = '#092B40'
 const GOLD = '#9A7937'
 const CREME = '#F7F3EC'
-const ABREV = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb']
-const diaAbrev = (iso: string) => { const d = dataLocal(iso); return d ? ABREV[d.getDay()] : '' }
 
 interface Props {
   tipo: 'locacao' | 'servicos'
@@ -100,9 +98,9 @@ export default function PropostaAssistente({ tipo, numero, versao, dados, espaco
 
       <div className="mt-3.5 grid grid-cols-4 text-white" style={{ background: NAVY }}>
         {[
-          ['Data', dados.data ? `${diaAbrev(dados.data)}, ${br(dados.data)}` : 'A definir'],
+          [diasDoEvento(dados).length > 1 ? 'Datas' : 'Data', datasPorExtenso(dados) || 'A definir'],
           ['Convidados', dados.convidados ? dados.convidados.toLocaleString('pt-BR') : 'A definir'],
-          locacao ? ['Duração', `até ${espaco.horasInclusas} horas`] : ['Local', espaco.nome],
+          locacao ? ['Duração', `até ${espaco.horasInclusas} horas${diasDoEvento(dados).length > 1 ? ' por dia' : ''}`] : ['Local', espaco.nome],
           ['Emitido em', new Date().toLocaleDateString('pt-BR')],
         ].map(([k, v], i) => (
           <div key={k} className="px-2 py-2 text-[8px] uppercase tracking-[0.12em]" style={{ color: '#c9d3da', borderRight: i < 3 ? '1px solid #2c4a5e' : undefined }}>

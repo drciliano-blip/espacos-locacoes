@@ -12,7 +12,7 @@ import { BUSCA_INTERNET, REGRAS_BUSCA, chamarAoVivo, esforcoDaPergunta, mensagem
 import { executarFerramenta, ferramentasDoPerfil, type AcaoProposta } from '@/lib/assistente/ferramentas'
 import { aplicarPatch, calcular, type PatchOrcamento } from '@/lib/assistente/calculo-estado'
 import { TABELAS_ESPACOS, tabelaPorSlug } from '@/lib/assistente/tabelas-espacos'
-import { br, diaDaSemana } from '@/lib/assistente/orcamento'
+import { br, diaDaSemana, diasDoEvento } from '@/lib/assistente/orcamento'
 import type { EstadoAtendimento } from '@/lib/assistente/atendimentos'
 import type { BuffetTabela } from '@/lib/buffet'
 import type { NivelAcesso } from '@/types'
@@ -50,7 +50,8 @@ Como trabalhar:
 - Preços: SÓ os que as ferramentas devolverem. Nunca invente valor, desconto, disponibilidade ou condição. Staff complementar e valores de parceiros: só se a pessoa informar.
 - Parceria: venda de ingressos obrigatória pela FASTIX (pagamento 25% na reserva e 75% até 8 dias antes); na locação a FASTIX é opcional.
 - Respostas para a pessoa da equipe: curtas, em português, sem markdown (nada de ** ou #), listas com "•", valores em R$ com vírgula, datas DD/MM/AAAA. Diga o que fez e o próximo passo.
-- Mensagens para o cliente (redigir_mensagem_cliente): tom cordial de WhatsApp, até 12 linhas, no máximo 1 ou 2 emojis, sem confirmar reserva (pré-reserva vale 72 h após o aceite e o sinal).\n\nDÚVIDAS SOBRE O SISTEMA: quando perguntarem como fazer algo no sistema, responda pelo MANUAL acima, em passos curtos com os nomes exatos dos botões e a tela onde ficam, considerando o perfil de quem pergunta (se a tela não é liberada para o perfil, diga quem pode fazer). Se o manual não cobre, diga que não tem certeza e sugira falar com o administrador; não invente botões ou telas.`
+- Mensagens para o cliente (redigir_mensagem_cliente): tom cordial de WhatsApp, até 12 linhas, no máximo 1 ou 2 emojis, sem confirmar reserva (pré-reserva vale 72 h após o aceite e o sinal).\n\nDÚVIDAS SOBRE O SISTEMA: quando perguntarem como fazer algo no sistema, responda pelo MANUAL acima, em passos curtos com os nomes exatos dos botões e a tela onde ficam, considerando o perfil de quem pergunta (se a tela não é liberada para o perfil, diga quem pode fazer). Se o manual não cobre, diga que não tem certeza e sugira falar com o administrador; não invente botões ou telas.
+- Evento de mais de um dia (ex.: 22 e 23/09): em atualizar_orcamento use data = primeiro dia e datas_extras = os outros dias. Cada dia é cobrado pela tabela do seu dia da semana e aparece numa linha. Nunca some os dias em valor_locacao. Confira a agenda de todos os dias (agenda_das_datas).`
 
 const FERRAMENTAS_ATENDIMENTO: Anthropic.Beta.BetaTool[] = [
   {
@@ -62,7 +63,8 @@ const FERRAMENTAS_ATENDIMENTO: Anthropic.Beta.BetaTool[] = [
         cliente: { type: 'string', description: 'Nome completo do cliente' },
         empresa: { type: 'string' }, telefone: { type: 'string' }, email: { type: 'string' },
         tipo_evento: { type: 'string' },
-        data: { type: 'string', description: 'AAAA-MM-DD' },
+        data: { type: 'string', description: 'AAAA-MM-DD (o primeiro dia, se o evento tiver mais de um)' },
+        datas_extras: { type: 'array', items: { type: 'string' }, description: 'Evento de mais de um dia: os OUTROS dias, AAAA-MM-DD (lista inteira; [] para tirar). Cada dia é cobrado pela tabela do seu dia da semana.' },
         convidados: { type: 'integer' }, duracao_horas: { type: 'number' },
         tipo_dia: { type: 'string', enum: ['normal', 'vespera', 'feriado'] },
         observacoes: { type: 'string' },
@@ -71,7 +73,7 @@ const FERRAMENTAS_ATENDIMENTO: Anthropic.Beta.BetaTool[] = [
         fastix: { type: 'boolean', description: 'Condição FASTIX na locação (opcional)' },
         staff_complementar: { type: 'number', description: 'Valor em R$ informado pela equipe' },
         montagem: { type: 'boolean', description: 'Montagem 1 dia antes (Armazém Solon)' },
-        valor_locacao: { type: ['number', 'null'], description: 'Só se a equipe combinou outro valor de locação' },
+        valor_locacao: { type: ['number', 'null'], description: 'Só se a equipe combinou outro valor de locação (total de todos os dias). Nunca use para somar dias: para mais de um dia use datas_extras.' },
         buffet: {
           type: ['object', 'null'],
           properties: { tabela: { type: 'string' }, opcao: { type: 'string' }, valor: { type: 'number' } },
@@ -117,6 +119,12 @@ async function carregarBuffets(sb: Awaited<ReturnType<typeof createClient>>): Pr
   }))
 }
 
+// Situação da agenda em cada dia do evento.
+async function agendaDosDias(sb: Awaited<ReturnType<typeof createClient>>, e: EstadoAtendimento) {
+  const dias = diasDoEvento(e.dados)
+  return Object.fromEntries(await Promise.all(dias.map(async d => [br(d), await ocupacao(sb, d, e.preEventoId)] as const)))
+}
+
 async function ocupacao(sb: Awaited<ReturnType<typeof createClient>>, data: string, ignorar?: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) return null
   const [{ data: esp }, { data: ev, error }] = await Promise.all([
@@ -134,7 +142,7 @@ function resumo(e: EstadoAtendimento, buffets: BuffetTabela[]) {
   const r = (n: number) => `R$ ${n.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
   return {
     cliente: e.dados.cliente || null, empresa: e.dados.empresa || null, telefone: e.dados.telefone || null,
-    evento: e.dados.tipoEvento || null, data: e.dados.data ? `${diaDaSemana(e.dados.data)}, ${br(e.dados.data)}` : null,
+    evento: e.dados.tipoEvento || null, data: diasDoEvento(e.dados).length ? diasDoEvento(e.dados).map(d => `${diaDaSemana(d)}, ${br(d)}`).join(' e ') : null,
     convidados: e.dados.convidados, espaco: c.espaco?.nome ?? null, contratacao: e.contratacao, fastix: c.fastix,
     falta_no_questionario: c.perguntas.filter(p => !p.resposta).map(p => p.pergunta),
     locacao: c.espaco ? { itens: c.linhasLoc.map(l => `${l.descricao}: ${r(l.valor)}`), total: r(c.totalLoc), pagamento: c.parcelasLoc.map(p => `${p.descricao}: ${r(p.valor)}${p.vencimento ? ` até ${br(p.vencimento)}` : ''}`), obrigatorios: c.espaco.obrigatorios, incluso: [...c.espaco.staffDaCasa, ...c.espaco.rider.map(x => x.titulo)], cabe_o_publico: !e.dados.convidados || e.dados.convidados <= c.espaco.capacidade } : null,
@@ -225,7 +233,7 @@ export async function POST(request: Request) {
         if (b.name === 'atualizar_orcamento') {
           const { estado: novo, avisos } = aplicarPatch(estado, entrada as PatchOrcamento, buffets)
           estado = novo; estadoMudou = true
-          r = { ok: true, avisos, orcamento: resumo(estado, buffets), agenda_da_data: await ocupacao(sb, estado.dados.data, estado.preEventoId) }
+          r = { ok: true, avisos, orcamento: resumo(estado, buffets), agenda_das_datas: await agendaDosDias(sb, estado) }
         } else if (b.name === 'redigir_mensagem_cliente') {
           const t = String(entrada.texto ?? '').trim()
           if (t) acoes.push({ tipo: 'rascunho', texto: t })
@@ -243,7 +251,7 @@ export async function POST(request: Request) {
           else {
             const c = calcular(estado, buffets)
             acoes.push({ tipo: 'pre_evento', dados: { tipo: 'pre_evento', cliente, telefone: estado.dados.telefone || undefined, espaco: t.slug, data: estado.dados.data, pessoas: estado.dados.convidados ?? undefined, valor: c.totalLoc || undefined, nomeEvento: estado.dados.tipoEvento || undefined } })
-            r = { ok: true, agenda_da_data: await ocupacao(sb, estado.dados.data, estado.preEventoId), mensagem: 'Cartão de confirmação mostrado. Se a data estiver ocupada, avise.' }
+            r = { ok: true, agenda_das_datas: await agendaDosDias(sb, estado), mensagem: 'Cartão de confirmação mostrado. Se a data estiver ocupada, avise.' }
           }
         } else if (b.name === 'confirmar_evento') {
           if (!body.preEvento) r = { erro: 'Ainda não há pré-evento: use pre_reservar antes.' }
