@@ -117,3 +117,10 @@ body {
   .recharts-surface { overflow: visible; }
   .recharts-wrapper { page-break-inside: avoid; }
 }
+
+/* Documento impresso por cima da página (ex.: pagamento de staff gerado pelo
+   assistente): na impressão, só ele aparece. */
+@media print {
+  html.imprimindo-doc body > *:not(#doc-impressao) { display: none !important; }
+  html.imprimindo-doc #doc-impressao { display: block !important; }
+}

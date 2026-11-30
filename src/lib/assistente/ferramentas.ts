@@ -4,6 +4,7 @@
 // grava nada: ações (ex.: pré-reservar) voltam como proposta e só acontecem
 // quando a pessoa clica em Confirmar na tela.
 
+import type { PagamentoStaff } from './pagamento-staff'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { canAccess, veValoresAReceber } from '@/lib/auth'
 import type { FichaCliente, NivelAcesso } from '@/types'
@@ -48,6 +49,8 @@ export type AcaoProposta =
   | { tipo: 'baixa_conta'; contaId: string; resumo: string; dataPagamento?: string; identificador?: string; viaExtrato?: boolean }
   // Texto pronto para o staff mandar ao cliente (copiar ou abrir no WhatsApp do celular).
   | { tipo: 'mensagem'; titulo: string; texto: string; telefone?: string; resumo: string }
+  // Documento de pagamento do staff de um evento (o cartão gera o PDF; nada é gravado).
+  | { tipo: 'pagamento_staff'; documento: PagamentoStaff; resumo: string }
   // Documento guardado no sistema (abrir ou baixar).
   | { tipo: 'arquivo'; fileId: string; nome: string; resumo: string }
   // Novo plano de pagamento proposto: abre o painel do evento com o plano já na edição (só admin salva).

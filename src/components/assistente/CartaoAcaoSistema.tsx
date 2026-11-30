@@ -9,6 +9,8 @@
 // validações, travas e registros de sempre e as permissões de quem clicou.
 
 import { createElement, useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
+import PagamentoStaffPDF from './PagamentoStaffPDF'
 import { useRouter } from 'next/navigation'
 import {
   CalendarClock, FileSignature, Ban, Banknote, Receipt, ExternalLink, CheckCircle2, FileText, CalendarPlus, Loader2, Undo2, AlertTriangle,
@@ -57,6 +59,7 @@ function iconeDe(acao: AcaoSistema): LucideIcon {
     case 'atendimento': return FileText
     case 'editar_evento': return PencilLine
     case 'mensagem': return MessageSquareText
+    case 'pagamento_staff': return Users
     case 'arquivo': return FileText
     case 'plano': return ListOrdered
     case 'fechamento': return Lock
@@ -76,7 +79,7 @@ function rotuloDe(acao: AcaoSistema): string {
     case 'plano': return 'Abrir e conferir o plano'
     case 'fechamento': return 'Abrir "Fechar Período"'
     case 'socio': return acao.lancamento === 'aporte' ? 'Abrir "+ Aporte" preenchido' : 'Abrir "+ Retirada" preenchida'
-    case 'mensagem': case 'arquivo': return ''
+    case 'mensagem': case 'arquivo': case 'pagamento_staff': return ''
     case 'evento': return { gerar_contrato: 'Abrir e gerar contrato', cancelar: 'Abrir cancelamento', reagendar: 'Abrir e alterar data', converter: 'Abrir e confirmar', ver: 'Abrir evento' }[acao.acao]
   }
 }
@@ -100,6 +103,29 @@ export default function CartaoAcaoSistema({ acao, feita, onFeita, desfazer, onDe
   const [aviso, setAviso] = useState<string | null>(null)
   const exec = useExecutorAcoes()
   const [gravando, setGravando] = useState(false)
+  // PDF do pagamento de staff: monta o documento por cima da página, espera o
+  // logo carregar e abre a impressão (Salvar como PDF) só com ele.
+  const [imprimindo, setImprimindo] = useState(false)
+  useEffect(() => {
+    if (!imprimindo) return
+    let cancelado = false
+    const html = document.documentElement
+    const fim = () => { html.classList.remove('imprimindo-doc'); setImprimindo(false) }
+    window.addEventListener('afterprint', fim)
+    const imprimir = async () => {
+      await new Promise(r => setTimeout(r, 50))
+      const imgs = [...(document.getElementById('doc-impressao')?.querySelectorAll('img') ?? [])]
+      await Promise.race([
+        Promise.all(imgs.map(img => (img.complete && img.naturalWidth > 0 ? img.decode().catch(() => {}) : new Promise<void>(r => { img.onload = () => r(); img.onerror = () => r() })))),
+        new Promise(r => setTimeout(r, 4000)),
+      ])
+      if (cancelado) return
+      html.classList.add('imprimindo-doc')
+      window.print()
+    }
+    void imprimir()
+    return () => { cancelado = true; window.removeEventListener('afterprint', fim); html.classList.remove('imprimindo-doc') }
+  }, [imprimindo])
   const [dataPag, setDataPag] = useState(acao.tipo === 'baixa' ? (acao.dataPagamento ?? hojeISO()) : '')
   const [forma, setForma] = useState(acao.tipo === 'baixa' ? (acao.forma ?? '') : '')
   useEffect(() => { if (acao.tipo === 'baixa') onValores?.({ dataPagamento: dataPag, forma }) }, [dataPag, forma]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -216,7 +242,20 @@ export default function CartaoAcaoSistema({ acao, feita, onFeita, desfazer, onDe
         <p className="mt-1.5 whitespace-pre-wrap rounded-md bg-app-surface2 px-2.5 py-2 text-xs [overflow-wrap:anywhere]">{acao.texto}</p>
       )}
 
-      {acao.tipo === 'mensagem' ? (
+      {acao.tipo === 'pagamento_staff' && (
+        <div className="mt-1.5 rounded-md bg-app-surface2 px-2.5 py-2 text-xs">
+          {acao.documento.itens.map((i, k) => (
+            <p key={k} className="flex justify-between gap-2"><span>{i.quantidade} × {i.funcao}{i.horasExtras ? ` (+${i.horasExtras} h)` : ''}</span><span>{formatCurrency(i.subtotal)}</span></p>
+          ))}
+          <p className="mt-1 flex justify-between gap-2 border-t border-app-border2 pt-1 font-semibold"><span>Total</span><span>{formatCurrency(acao.documento.total)}</span></p>
+        </div>
+      )}
+
+      {acao.tipo === 'pagamento_staff' ? (
+        <div className="mt-1.5 flex flex-wrap gap-1.5">
+          <button type="button" onClick={() => setImprimindo(true)} disabled={imprimindo} className={btn}>{imprimindo ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />} Gerar PDF</button>
+        </div>
+      ) : acao.tipo === 'mensagem' ? (
         <div className="mt-1.5 flex flex-wrap gap-1.5">
           <button type="button" onClick={() => copiar(acao.texto)} className={btn}><Copy className="h-3.5 w-3.5" /> Copiar</button>
           {acao.telefone && <a href={linkWhatsapp(acao.telefone, acao.texto)} target="_blank" rel="noopener noreferrer" className={btnSec}><ExternalLink className="h-3.5 w-3.5" /> Abrir no WhatsApp</a>}
@@ -295,6 +334,10 @@ export default function CartaoAcaoSistema({ acao, feita, onFeita, desfazer, onDe
             }}
           />
         </div>
+      )}
+      {imprimindo && acao.tipo === 'pagamento_staff' && createPortal(
+        <div id="doc-impressao" className="hidden print:block"><PagamentoStaffPDF doc={acao.documento} /></div>,
+        document.body,
       )}
     </div>
   )
