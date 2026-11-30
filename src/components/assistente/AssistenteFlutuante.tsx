@@ -58,7 +58,7 @@ export default function AssistenteFlutuante() {
             </div>
           </div>
           <div className="min-h-0 flex-1">
-            <ConsultaChat role={role} autor={autor} tela={tela} compacto pedido={pedido} onPedidoUsado={() => setPedido(undefined)} />
+            <ConsultaChat role={role} autor={autor} tela={tela} compacto limpo pedido={pedido} onPedidoUsado={() => setPedido(undefined)} />
           </div>
         </div>
       )}

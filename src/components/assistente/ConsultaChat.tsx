@@ -203,7 +203,7 @@ export default function ConsultaChat({ role, autor, tela, compacto, pedido, onPe
   }, [reiniciar])
 
   return (
-    <div className={`flex flex-col bg-app-surface ${compacto || limpo ? 'h-full' : 'min-h-[60vh] rounded-xl border border-app-border'} ${limpo ? 'rounded-2xl border border-app-border' : ''}`}>
+    <div className={`flex flex-col bg-app-surface ${compacto || limpo ? 'h-full' : 'min-h-[60vh] rounded-xl border border-app-border'} ${limpo && !compacto ? 'rounded-2xl border border-app-border' : ''}`}>
       {!limpo && <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-app-border px-4 py-2.5">
         <p className="min-w-0 basis-full text-xs text-app-muted sm:basis-0 sm:flex-1 sm:text-sm">Tire dúvidas, consulte agenda e financeiro ou peça tarefas. A IA usa o seu nível de acesso e não altera nada sozinha.</p>
         {role === 'admin' && <button type="button" onClick={testar} disabled={testando} className="shrink-0 text-xs text-app-muted underline disabled:opacity-50">{testando ? 'Testando…' : 'Testar a IA'}</button>}
