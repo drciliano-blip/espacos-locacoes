@@ -192,7 +192,7 @@ export const TABELAS_ESPACOS: TabelaEspaco[] = [
     nome: 'CESA Eventos SP',
     logo: '/logos/espaco-cesa.png',
     endereco: 'Av. Adolfo Pinheiro, 384 · Santo Amaro · São Paulo/SP (galeria Borba Gato)',
-    capacidade: 564,
+    capacidade: 575, // 564 poltronas + 11 lugares para cadeirantes
     precos: [15000, 3500, 3500, 10000, 5500, 7500, 7500], // conforme a arte oficial do CESA (30/11/2026): quarta R$ 10.000
     horasInclusas: 8,
     aPartirDe: true,
