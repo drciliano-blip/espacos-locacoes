@@ -8,7 +8,7 @@
 // "Fechar Período", "+ Aporte"/"+ Retirada"), já no ponto certo, com as
 // validações, travas e registros de sempre e as permissões de quem clicou.
 
-import { useEffect, useState } from 'react'
+import { createElement, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import {
   CalendarClock, FileSignature, Ban, Banknote, Receipt, ExternalLink, CheckCircle2, FileText, CalendarPlus, Loader2, Undo2, AlertTriangle,
@@ -43,9 +43,10 @@ function linkWhatsapp(telefone: string, texto: string) {
   return `https://wa.me/${num}?text=${encodeURIComponent(texto)}`
 }
 
+// O ícone sai de uma lista fixa (iconeDe): createElement desenha o escolhido
+// sem criar um componente novo a cada desenho da tela.
 function IconeAcao({ acao }: { acao: AcaoSistema }) {
-  const Icone = iconeDe(acao)
-  return <Icone className="h-4 w-4 shrink-0 text-[#9A7937]" />
+  return createElement(iconeDe(acao), { className: 'h-4 w-4 shrink-0 text-[#9A7937]' })
 }
 
 function iconeDe(acao: AcaoSistema): LucideIcon {
