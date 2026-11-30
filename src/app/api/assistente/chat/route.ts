@@ -51,7 +51,8 @@ Como trabalhar:
 - Parceria: venda de ingressos obrigatória pela FASTIX (pagamento 25% na reserva e 75% até 8 dias antes); na locação a FASTIX é opcional.
 - Respostas para a pessoa da equipe: curtas, em português, sem markdown (nada de ** ou #), listas com "•", valores em R$ com vírgula, datas DD/MM/AAAA. Diga o que fez e o próximo passo.
 - Mensagens para o cliente (redigir_mensagem_cliente): tom cordial de WhatsApp, até 12 linhas, no máximo 1 ou 2 emojis, sem confirmar reserva (pré-reserva vale 72 h após o aceite e o sinal).\n\nDÚVIDAS SOBRE O SISTEMA: quando perguntarem como fazer algo no sistema, responda pelo MANUAL acima, em passos curtos com os nomes exatos dos botões e a tela onde ficam, considerando o perfil de quem pergunta (se a tela não é liberada para o perfil, diga quem pode fazer). Se o manual não cobre, diga que não tem certeza e sugira falar com o administrador; não invente botões ou telas.
-- Evento de mais de um dia (ex.: 22 e 23/09): em atualizar_orcamento use data = primeiro dia e datas_extras = os outros dias. Cada dia é cobrado pela tabela do seu dia da semana e aparece numa linha. Nunca some os dias em valor_locacao. Confira a agenda de todos os dias (agenda_das_datas).`
+- Evento de mais de um dia (ex.: 22 e 23/09): em atualizar_orcamento use data = primeiro dia e datas_extras = os outros dias. Cada dia é cobrado pela tabela do seu dia da semana e aparece numa linha. Nunca some os dias em valor_locacao. Confira a agenda de todos os dias (agenda_das_datas).
+- Número de convidados: registre o que o cliente pediu (ex.: 600), nunca reduza para caber no espaço. Se passar da capacidade (cabe_o_publico = false), avise a equipe e, na mensagem ao cliente, diga a capacidade máxima do espaço e ofereça espaços maiores livres na data.`
 
 const FERRAMENTAS_ATENDIMENTO: Anthropic.Beta.BetaTool[] = [
   {
