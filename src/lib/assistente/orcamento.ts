@@ -13,7 +13,8 @@ export interface DadosEvento {
   telefone: string
   email: string
   tipoEvento: string
-  data: string // AAAA-MM-DD
+  data: string // AAAA-MM-DD (primeiro dia)
+  datasExtras?: string[] // evento de mais de um dia: os outros dias (AAAA-MM-DD)
   convidados: number | null
   duracaoHoras: number | null
   tipoDia: TipoDia
@@ -21,7 +22,7 @@ export interface DadosEvento {
 }
 
 export const DADOS_VAZIOS: DadosEvento = {
-  cliente: '', empresa: '', telefone: '', email: '', tipoEvento: '', data: '',
+  cliente: '', empresa: '', telefone: '', email: '', tipoEvento: '', data: '', datasExtras: [],
   convidados: null, duracaoHoras: null, tipoDia: 'normal', observacoes: '',
 }
 
@@ -58,6 +59,22 @@ export function diaDaSemana(iso: string): string {
   return d ? DIAS_SEMANA[d.getDay()] : ''
 }
 
+// Todos os dias do evento, em ordem (o primeiro é dados.data).
+export function diasDoEvento(dados: Pick<DadosEvento, 'data' | 'datasExtras'>): string[] {
+  const ok = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d)
+  return [...new Set([dados.data, ...(dados.datasExtras ?? [])].filter(ok))].sort()
+}
+
+// "Qua, 22/09/2027" ou "Qua 22/09 e Qui 23/09/2027".
+export function datasPorExtenso(dados: Pick<DadosEvento, 'data' | 'datasExtras'>): string {
+  const dias = diasDoEvento(dados)
+  const abrev = (iso: string) => { const d = dataLocal(iso); return d ? ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'][d.getDay()] : '' }
+  if (dias.length === 0) return ''
+  if (dias.length === 1) return `${abrev(dias[0])}, ${br(dias[0])}`
+  const curto = (iso: string) => br(iso).slice(0, 5)
+  return dias.map((d, i) => `${abrev(d)} ${i === dias.length - 1 ? br(d) : curto(d)}`).join(dias.length === 2 ? ' e ' : ', ')
+}
+
 export interface OpcoesLocacao {
   montagem: boolean
   staffComplementar: number
@@ -65,26 +82,29 @@ export interface OpcoesLocacao {
 }
 
 export function linhasLocacao(t: TabelaEspaco, dados: DadosEvento, op: OpcoesLocacao): LinhaOrcamento[] {
-  const d = dataLocal(dados.data)
+  const dias = diasDoEvento(dados)
   const linhas: LinhaOrcamento[] = []
-  let base = 0
-  let rotulo = 'Locação'
+  const detalhe = [t.endereco, `até ${t.capacidade.toLocaleString('pt-BR')} pessoas`, `até ${t.horasInclusas} h de evento${dias.length > 1 ? ' por dia' : ''}`].filter(Boolean).join(' · ')
   if (op.valorManual !== null && op.valorManual > 0) {
-    base = op.valorManual
-    rotulo = d ? `Locação · ${DIAS_SEMANA[d.getDay()]}` : 'Locação'
-  } else if (d && !t.semTabela) {
-    const dia = d.getDay()
-    if (dados.tipoDia === 'vespera' && t.vespera) { base = t.vespera; rotulo = 'Locação · véspera de feriado' }
-    else if (dados.tipoDia === 'feriado' && t.feriado) { base = t.feriado; rotulo = 'Locação · feriado' }
-    else { base = t.precos[dia]; rotulo = `Locação · ${DIAS_SEMANA[dia]}` }
-  }
-  linhas.push({
-    descricao: `${rotulo} — ${t.nome}`,
-    detalhe: [t.endereco, `até ${t.capacidade.toLocaleString('pt-BR')} pessoas`, `até ${t.horasInclusas} h de evento`].filter(Boolean).join(' · '),
-    valor: base,
-  })
-  if (d && d.getMonth() === 11 && t.acrescimoDezembroPct && base > 0) {
-    linhas.push({ descricao: `Acréscimo de dezembro (${t.acrescimoDezembroPct}% sobre a locação)`, valor: Math.round(base * t.acrescimoDezembroPct) / 100 })
+    // Valor combinado com a equipe: uma linha só, com todos os dias.
+    const rotulo = dias.length > 1 ? `Locação · ${dias.length} dias (${datasPorExtenso(dados)})` : dias.length ? `Locação · ${DIAS_SEMANA[dataLocal(dias[0])!.getDay()]}` : 'Locação'
+    linhas.push({ descricao: `${rotulo} — ${t.nome}`, detalhe, valor: op.valorManual })
+  } else if (dias.length === 0 || t.semTabela) {
+    linhas.push({ descricao: `Locação — ${t.nome}`, detalhe, valor: 0 })
+  } else {
+    // Cada dia pela tabela do seu dia da semana (véspera/feriado vale para evento de um dia).
+    dias.forEach((iso, i) => {
+      const d = dataLocal(iso)!
+      const dia = d.getDay()
+      let base = t.precos[dia]
+      let rotulo = `Locação · ${DIAS_SEMANA[dia]}`
+      if (dias.length === 1 && dados.tipoDia === 'vespera' && t.vespera) { base = t.vespera; rotulo = 'Locação · véspera de feriado' }
+      else if (dias.length === 1 && dados.tipoDia === 'feriado' && t.feriado) { base = t.feriado; rotulo = 'Locação · feriado' }
+      linhas.push({ descricao: `${rotulo}${dias.length > 1 ? `, ${br(iso)}` : ''} — ${t.nome}`, detalhe: i === 0 ? detalhe : undefined, valor: base })
+      if (d.getMonth() === 11 && t.acrescimoDezembroPct && base > 0) {
+        linhas.push({ descricao: `Acréscimo de dezembro (${t.acrescimoDezembroPct}% sobre a locação${dias.length > 1 ? ` de ${br(iso)}` : ''})`, valor: Math.round(base * t.acrescimoDezembroPct) / 100 })
+      }
+    })
   }
   if (op.montagem && t.montagemDiaAnterior) {
     linhas.push({ descricao: 'Montagem 1 dia antes', valor: t.montagemDiaAnterior })

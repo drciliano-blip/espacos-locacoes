@@ -16,7 +16,7 @@ export const PAGAMENTO_SERVICOS = [
 // O que a ferramenta atualizar_orcamento recebe (tudo opcional).
 export interface PatchOrcamento {
   cliente?: string; empresa?: string; telefone?: string; email?: string
-  tipo_evento?: string; data?: string; convidados?: number; duracao_horas?: number
+  tipo_evento?: string; data?: string; datas_extras?: string[]; convidados?: number; duracao_horas?: number
   tipo_dia?: TipoDia; observacoes?: string
   espaco?: string | null
   contratacao?: 'locacao' | 'parceria'; fastix?: boolean
@@ -53,6 +53,11 @@ export function aplicarPatch(base: Partial<EstadoAtendimento>, p: PatchOrcamento
   if (p.email !== undefined) d.email = p.email
   if (p.tipo_evento !== undefined) d.tipoEvento = p.tipo_evento
   if (p.data !== undefined) { if (/^\d{4}-\d{2}-\d{2}$/.test(p.data)) d.data = p.data; else avisos.push('Data ignorada: use AAAA-MM-DD.') }
+  if (p.datas_extras !== undefined) {
+    const validas = (Array.isArray(p.datas_extras) ? p.datas_extras : []).filter(x => /^\d{4}-\d{2}-\d{2}$/.test(x))
+    if (validas.length !== (p.datas_extras ?? []).length) avisos.push('Algum dia extra foi ignorado: use AAAA-MM-DD.')
+    d.datasExtras = validas.filter(x => x !== d.data)
+  }
   if (p.convidados !== undefined) d.convidados = p.convidados
   if (p.duracao_horas !== undefined) d.duracaoHoras = p.duracao_horas
   if (p.tipo_dia !== undefined) d.tipoDia = p.tipo_dia

@@ -193,7 +193,7 @@ export const TABELAS_ESPACOS: TabelaEspaco[] = [
     logo: '/logos/espaco-cesa.png',
     endereco: 'Av. Adolfo Pinheiro, 384 · Santo Amaro · São Paulo/SP (galeria Borba Gato)',
     capacidade: 564,
-    precos: [15000, 3500, 3500, 3500, 5500, 7500, 7500], // quarta: R$ 3.500 (confirmado em 21/11; a arte mostra 10.000)
+    precos: [15000, 3500, 3500, 10000, 5500, 7500, 7500], // conforme a arte oficial do CESA (30/11/2026): quarta R$ 10.000
     horasInclusas: 8,
     aPartirDe: true,
     semAgendaNoSistema: true,

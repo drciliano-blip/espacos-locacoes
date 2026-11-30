@@ -14,7 +14,7 @@ import { formatCurrency, mensagemDeErro } from '@/lib/utils'
 import { carregarTabelas, opcoesDaTabela, sugerirFaixa, type BuffetTabela } from '@/lib/buffet'
 import { PAGAMENTO_FASTIX, TABELAS_ESPACOS, tabelaPorSlug } from '@/lib/assistente/tabelas-espacos'
 import {
-  DADOS_VAZIOS, br, diaDaSemana, linhasLocacao, parcelas, soma,
+  DADOS_VAZIOS, br, datasPorExtenso, diaDaSemana, linhasLocacao, parcelas, soma,
   type DadosEvento, type LinhaOrcamento, type TipoDia,
 } from '@/lib/assistente/orcamento'
 import {
@@ -356,13 +356,30 @@ export default function AtendimentoView({ atendimento, autor, podeExcluir, onAtu
   }
 
   // PDF: renderiza o orçamento escondido e chama a impressão do navegador.
+  // Espera os logos carregarem antes de imprimir (sem isso o PDF saía sem os
+  // logos da E&L e do espaço, principalmente no celular).
   useEffect(() => {
     if (!imprimindo) return
-    const t = setTimeout(() => window.print(), 80)
+    let cancelado = false
     const fim = () => setImprimindo(null)
     window.addEventListener('afterprint', fim)
-    return () => { clearTimeout(t); window.removeEventListener('afterprint', fim) }
+    const imprimir = async () => {
+      await new Promise(r => setTimeout(r, 50))
+      const imgs = [...(document.getElementById('area-pdf')?.querySelectorAll('img') ?? [])]
+      const carregou = (img: HTMLImageElement) => (img.complete && img.naturalWidth > 0
+        ? img.decode().catch(() => {})
+        : new Promise<void>(r => { img.onload = () => r(); img.onerror = () => r() }))
+      await Promise.race([Promise.all(imgs.map(carregou)), new Promise(r => setTimeout(r, 4000))])
+      if (!cancelado) window.print()
+    }
+    void imprimir()
+    return () => { cancelado = true; window.removeEventListener('afterprint', fim) }
   }, [imprimindo])
+
+  // Deixa os logos no cache desde que o atendimento abre.
+  useEffect(() => {
+    for (const src of ['/logos/espacos-e-locacoes.png', espaco?.logo].filter(Boolean) as string[]) { const i = new Image(); i.src = src }
+  }, [espaco?.logo])
 
   const pronto = !!espaco
 
@@ -439,7 +456,7 @@ export default function AtendimentoView({ atendimento, autor, podeExcluir, onAtu
         <div className="min-w-0">
           <h2 className="text-base font-semibold leading-tight text-app-text [overflow-wrap:anywhere]">{titulo}</h2>
           <p className="mt-0.5 text-xs text-app-muted">
-            {[espaco?.nome, dados.data ? br(dados.data) : null, dados.convidados ? `${dados.convidados} pessoas` : null, espaco && totalLoc ? formatCurrency(totalLoc + totalServ) : null].filter(Boolean).join(' · ') || 'Orçamento novo'}
+            {[espaco?.nome, datasPorExtenso(dados) || null, dados.convidados ? `${dados.convidados} pessoas` : null, espaco && totalLoc ? formatCurrency(totalLoc + totalServ) : null].filter(Boolean).join(' · ') || 'Orçamento novo'}
             {' · '}<span className={`rounded-full px-1.5 py-0.5 text-[11px] ${STATUS_ATENDIMENTO[status].cls}`}>{status === 'enviado' ? 'Enviado' : STATUS_ATENDIMENTO[status].label}</span>
           </p>
         </div>
@@ -598,6 +615,18 @@ export default function AtendimentoView({ atendimento, autor, podeExcluir, onAtu
                 <Campo label="E-mail"><input className={inputCls} value={dados.email} onChange={e => set('email', e.target.value)} /></Campo>
                 <Campo label="Tipo de evento"><input className={inputCls} value={dados.tipoEvento} onChange={e => set('tipoEvento', e.target.value)} /></Campo>
                 <Campo label={dados.data ? `Data (${diaDaSemana(dados.data)})` : 'Data'}><input className={inputCls} type="date" value={dados.data} onChange={e => set('data', e.target.value)} /></Campo>
+                <Campo label="Outros dias do evento (se tiver mais de um)">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(dados.datasExtras ?? []).map(d => (
+                      <span key={d} className="inline-flex items-center gap-1 rounded-full border border-app-border2 px-2 py-0.5 text-xs text-app-text">
+                        {diaDaSemana(d).slice(0, 3)} {br(d)}
+                        <button type="button" aria-label={`Tirar ${br(d)}`} onClick={() => set('datasExtras', (dados.datasExtras ?? []).filter(x => x !== d))}>×</button>
+                      </span>
+                    ))}
+                    <input className={`${inputCls} w-auto`} type="date" value="" aria-label="Adicionar dia"
+                      onChange={e => { const v = e.target.value; if (v && v !== dados.data && !(dados.datasExtras ?? []).includes(v)) set('datasExtras', [...(dados.datasExtras ?? []), v].sort()) }} />
+                  </div>
+                </Campo>
                 <Campo label="Convidados"><input className={inputCls} type="number" min={1} value={dados.convidados ?? ''} onChange={e => set('convidados', e.target.value ? Number(e.target.value) : null)} /></Campo>
                 <Campo label="Tipo de dia">
                   <select className={inputCls} value={dados.tipoDia} onChange={e => set('tipoDia', e.target.value as TipoDia)}>
@@ -734,7 +763,7 @@ export default function AtendimentoView({ atendimento, autor, podeExcluir, onAtu
       )}
 
       {imprimindo && espaco && (
-        <div className="hidden print:block">
+        <div id="area-pdf" className="hidden print:block">
           <PropostaAssistente
             tipo={imprimindo}
             numero={numero}
