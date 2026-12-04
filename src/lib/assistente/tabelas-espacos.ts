@@ -196,7 +196,7 @@ export const TABELAS_ESPACOS: TabelaEspaco[] = [
     precos: [15000, 3500, 3500, 10000, 5500, 7500, 7500], // conforme a arte oficial do CESA (30/11/2026): quarta R$ 10.000
     horasInclusas: 8,
     aPartirDe: true,
-    semAgendaNoSistema: true,
+    // Espaço "CESA" criado no sistema em 04/12/2026 (slug cesa): a agenda agora é conferida.
     staffDaCasa: [],
     estrutura: [
       'Plenária com 564 poltronas',
