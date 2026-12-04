@@ -29,6 +29,12 @@ export const DIVISAO_SOCIOS: Record<string, SocioSplit[]> = {
     { nome: 'Camilo', percentual: 50 },
     { nome: 'Padovan', percentual: 50 },
   ],
+  // CESA (Centro de Eventos Santo Amaro), cadastrado em 04/12/2026.
+  'CESA': [
+    { nome: 'Giscard', percentual: 40 },
+    { nome: 'Camilo', percentual: 40 },
+    { nome: 'Danilo', percentual: 20 },
+  ],
 }
 
 // Nomes alternativos que já aparecem em lançamentos antigos de Contas Pagar
