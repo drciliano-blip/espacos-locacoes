@@ -14,8 +14,9 @@ import PagamentoStaffPDF from './PagamentoStaffPDF'
 import { useRouter } from 'next/navigation'
 import {
   CalendarClock, FileSignature, Ban, Banknote, Receipt, ExternalLink, CheckCircle2, FileText, CalendarPlus, Loader2, Undo2, AlertTriangle,
-  PencilLine, MessageSquareText, Copy, Download, Eye, ListOrdered, Lock, Users, type LucideIcon,
+  PencilLine, MessageSquareText, Copy, Download, Eye, ListOrdered, Lock, Users, Paperclip, type LucideIcon,
 } from 'lucide-react'
+import { pegarAnexo } from './anexos-chat'
 import { useEventos } from '@/contexts/EventosContext'
 import { useReceitas } from '@/contexts/ReceitasContext'
 import { useRepasses } from '@/contexts/RepassesContext'
@@ -130,9 +131,12 @@ export default function CartaoAcaoSistema({ acao, feita, onFeita, desfazer, onDe
   const [forma, setForma] = useState(acao.tipo === 'baixa' ? (acao.forma ?? '') : '')
   useEffect(() => { if (acao.tipo === 'baixa') onValores?.({ dataPagamento: dataPag, forma }) }, [dataPag, forma]) // eslint-disable-line react-hooks/exhaustive-deps
   const duplicada = acao.tipo === 'conta' ? exec.possivelDuplicada(acao) : undefined
+  // Comprovante/documento anexado no chat que vai junto ao confirmar (se ainda está na página).
+  const anexoId = acao.tipo === 'baixa' || acao.tipo === 'conta' || acao.tipo === 'baixa_conta' ? acao.anexoId : undefined
+  const anexo = pegarAnexo(anexoId)
   const direto = acao.tipo === 'baixa' || acao.tipo === 'editar_evento'
     || (acao.tipo === 'conta' && exec.podeLancarDireto(acao) && !duplicada)
-    || (acao.tipo === 'baixa_conta' && !!acao.viaExtrato)
+    || (acao.tipo === 'baixa_conta' && (!!acao.viaExtrato || !!anexo))
 
   async function gravarDireto() {
     setErro(null); setGravando(true)
@@ -235,9 +239,15 @@ export default function CartaoAcaoSistema({ acao, feita, onFeita, desfazer, onDe
       {acao.tipo === 'plano' && (
         <ul className="mt-1 space-y-0.5 text-xs text-app-muted">{acao.linhas.map(l => <li key={l}>• {l}</li>)}</ul>
       )}
-      {acao.tipo === 'baixa_conta' && acao.viaExtrato && (
+      {acao.tipo === 'baixa_conta' && acao.viaExtrato && !anexo && (
         <p className="mt-1 text-[11px] text-app-muted">Pago em {brData(acao.dataPagamento)} pelo extrato{acao.identificador ? ` · ${acao.identificador}` : ''}. Confira no banco antes de confirmar.</p>
       )}
+      {acao.tipo === 'baixa_conta' && anexo && (
+        <p className="mt-1 text-[11px] text-app-muted">Pago em {brData(acao.dataPagamento)}{acao.horaPagamento ? ` às ${acao.horaPagamento}` : ''}{acao.instituicao ? ` · ${acao.instituicao}` : ''}, conforme o comprovante.</p>
+      )}
+      {anexoId && !feita && (anexo
+        ? <p className="mt-1 flex items-center gap-1 text-[11px] text-emerald-700"><Paperclip className="h-3.5 w-3.5 shrink-0" /> {acao.tipo === 'conta' ? 'Documento' : 'Comprovante'} &quot;{anexo.name}&quot; será anexado {acao.tipo === 'baixa' ? 'na parcela (aparece no Plano de Pagamento do evento)' : 'na conta'} ao confirmar.</p>
+        : <p className="mt-1 flex items-start gap-1 text-[11px] text-amber-700"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" /> O arquivo anexado no chat não está mais nesta página (ela foi recarregada). Anexe de novo no chat, ou abra a janela e anexe lá.</p>)}
       {acao.tipo === 'mensagem' && (
         <p className="mt-1.5 whitespace-pre-wrap rounded-md bg-app-surface2 px-2.5 py-2 text-xs [overflow-wrap:anywhere]">{acao.texto}</p>
       )}

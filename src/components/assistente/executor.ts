@@ -10,8 +10,26 @@ import { useContasPagar } from '@/contexts/ContasPagarContext'
 import { useEventos } from '@/contexts/EventosContext'
 import { useAtividades } from '@/contexts/AtividadesContext'
 import { normalizarTexto } from '@/lib/conciliacao-bancaria'
+import { deleteFile, getFiles, hashFile, saveFile, type StoredFile } from '@/lib/file-storage'
 import type { AcaoProposta } from '@/lib/assistente/ferramentas'
 import type { CategoriaContaPagar, ContaPagar, Evento } from '@/types'
+import { pegarAnexo } from './anexos-chat'
+
+const SEM_ANEXO = 'O comprovante anexado no chat não está mais nesta página (ela foi recarregada). Anexe o arquivo de novo no chat, ou use "Abrir para ajustar" e anexe na janela.'
+
+// Sobe o arquivo do chat no lugar em que a tela o guardaria, depois de conferir
+// se o mesmo arquivo (pelo conteúdo) já comprova outro lançamento. Devolve o id
+// do arquivo salvo, para apagar se a gravação seguinte falhar ou for desfeita.
+async function anexarDoChat(anexoId: string, destino: Parameters<typeof saveFile>[1], modulosParaConferir: StoredFile['module'][]): Promise<string> {
+  const file = pegarAnexo(anexoId)
+  if (!file) throw new Error(SEM_ANEXO)
+  const hash = await hashFile(file)
+  const existentes = (await Promise.all(modulosParaConferir.map(m => getFiles({ module: m })))).flat()
+  const igual = existentes.find(f => f.fileHash === hash)
+  if (igual) throw new Error(`Este comprovante já está anexado em "${igual.entityName}" (${igual.uploadedAt.slice(0, 10).split('-').reverse().join('/')}). Confira antes: pode ser pagamento lançado em dobro.`)
+  const salvo = await saveFile(file, { ...destino, fileHash: hash })
+  return salvo.id
+}
 
 export type AcaoBaixa = Extract<AcaoProposta, { tipo: 'baixa' }>
 export type AcaoConta = Extract<AcaoProposta, { tipo: 'conta' }>
@@ -54,10 +72,22 @@ export function useExecutorAcoes() {
       observacoes: p.observacoes, comprovanteInstituicao: p.comprovanteInstituicao, comprovanteIdentificador: p.comprovanteIdentificador,
       parcelaLabel: p.parcelaLabel ?? p.descricao, socioRepasse: p.socioResponsavel,
     }
-    await updateReceita(p.id, patch)
-    const rotulo = `${p.cliente ?? p.descricao} · ${p.parcelaLabel ?? p.descricao} · ${brl(p.valor)} · pago em ${brData(dataPagamento)} (${forma})`
+    // Comprovante do chat: vai para a parcela (o mesmo lugar da janela "Editar
+    // parcela"), que é o que o dono vê no Plano de Pagamento do evento. Ou fica
+    // tudo (arquivo + baixa) ou nada.
+    const arquivoId = a.anexoId
+      ? await anexarDoChat(a.anexoId, { module: 'receitas', entityId: p.id, entityName: p.parcelaLabel ?? p.descricao, espaco: p.espaco, categoria: 'comprovante' }, ['receitas', 'agenda'])
+      : undefined
+    try {
+      await updateReceita(p.id, patch)
+    } catch (e) {
+      if (arquivoId) await deleteFile(arquivoId).catch(() => {})
+      throw e
+    }
+    const rotulo = `${p.cliente ?? p.descricao} · ${p.parcelaLabel ?? p.descricao} · ${brl(p.valor)} · pago em ${brData(dataPagamento)} (${forma})${arquivoId ? ' · com comprovante' : ''}`
     await registrar('Baixa de parcela', rotulo, p.espaco)
     return async () => {
+      if (arquivoId) await deleteFile(arquivoId)
       await updateReceita(p.id, {
         status: p.status, valor: p.valor, data: p.data, dataRecebimento: p.dataRecebimento, horaRecebimento: p.horaRecebimento,
         metodoPagamento: p.metodoPagamento, observacoes: p.observacoes, comprovanteInstituicao: p.comprovanteInstituicao,
@@ -90,9 +120,20 @@ export function useExecutorAcoes() {
       valor: c.valor, status: 'pendente', dataVencimento: c.vencimento, fornecedor: c.fornecedor, observacoes: c.observacoes,
     }
     await addConta(conta)
-    const rotulo = `${c.descricao} · ${brl(c.valor)} · venc. ${brData(c.vencimento)}`
+    // Boleto/nota do chat fica anexado na conta, como no anexo do formulário "Nova Conta".
+    let arquivoId: string | undefined
+    if (a.anexoId) {
+      try {
+        arquivoId = await anexarDoChat(a.anexoId, { module: 'contas', entityId: conta.id, entityName: c.descricao, espaco: c.espaco === 'Todos' ? undefined : c.espaco }, [])
+      } catch (e) {
+        await deleteConta(conta.id).catch(() => {})
+        throw e
+      }
+    }
+    const rotulo = `${c.descricao} · ${brl(c.valor)} · venc. ${brData(c.vencimento)}${arquivoId ? ' · com documento' : ''}`
     await registrar('Conta a pagar lançada', rotulo, c.espaco)
     return async () => {
+      if (arquivoId) await deleteFile(arquivoId)
       await deleteConta(conta.id)
       await registrar('Lançamento desfeito', rotulo, c.espaco)
     }
@@ -109,18 +150,30 @@ export function useExecutorAcoes() {
     return async () => { await updateEvento(ev) }
   }
 
-  // Conta paga pelo extrato do banco (conciliação): o extrato faz as vezes do
-  // comprovante, como em "Criar lançamento" da tela de Conciliação.
+  // Conta paga com um toque: com o comprovante do chat (salvo na conta, como na
+  // janela "Dar baixa") ou pelo extrato do banco na conciliação (o extrato faz
+  // as vezes do comprovante, como em "Criar lançamento" da tela de Conciliação).
   async function pagarContaPeloExtrato(a: AcaoBaixaConta): Promise<() => Promise<void>> {
     const c = contas.find(x => x.id === a.contaId)
     if (!c) throw new Error('Conta ainda carregando ou sem acesso. Tente de novo em instantes.')
     if (c.status === 'pago') throw new Error('Esta conta já está paga.')
     const data = a.dataPagamento
     if (!data || !/^\d{4}-\d{2}-\d{2}$/.test(data) || data > hojeISO()) throw new Error('Data de pagamento inválida.')
-    await pagarConta(c.id, data, undefined, 'Extrato bancário', a.identificador)
-    const rotulo = `${c.descricao} · ${brl(c.valor)} · pago em ${brData(data)} (pelo extrato)`
-    await registrar('Conta paga', rotulo, c.espaco === 'Todos' ? undefined : c.espaco)
+    if (!a.anexoId && !a.viaExtrato) throw new Error('A baixa de conta exige o comprovante: use "Abrir e dar baixa".')
+    const espaco = c.espaco === 'Todos' ? undefined : c.espaco
+    const arquivoId = a.anexoId
+      ? await anexarDoChat(a.anexoId, { module: 'contas', entityId: c.id, entityName: c.descricao, espaco, categoria: 'comprovante_pagamento' }, ['contas'])
+      : undefined
+    try {
+      await pagarConta(c.id, data, a.horaPagamento, arquivoId ? a.instituicao : 'Extrato bancário', a.identificador)
+    } catch (e) {
+      if (arquivoId) await deleteFile(arquivoId).catch(() => {})
+      throw e
+    }
+    const rotulo = `${c.descricao} · ${brl(c.valor)} · pago em ${brData(data)} (${arquivoId ? 'com comprovante' : 'pelo extrato'})`
+    await registrar('Conta paga', rotulo, espaco)
     return async () => {
+      if (arquivoId) await deleteFile(arquivoId)
       await updateConta(c)
       await registrar('Pagamento desfeito', rotulo, c.espaco === 'Todos' ? undefined : c.espaco)
     }

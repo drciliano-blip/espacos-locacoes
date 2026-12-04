@@ -243,14 +243,18 @@ export const FERRAMENTAS_EXTRA: Record<string, Ferramenta> = {
     pode: ehFinanceiro,
     definicao: {
       name: 'preparar_baixa_conta',
-      description: 'Prepara a baixa (pagamento) de uma conta a pagar JÁ LANÇADA. Use contas_a_pagar para achar o id. Pelo sistema a baixa exige o comprovante: o cartão abre a janela "Dar baixa" da conta, onde a pessoa anexa o comprovante (a IA lê data e hora). Exceção: na conciliação pelo extrato (conciliar_extrato), passe via_extrato=true com a data e o identificador da linha do extrato: aí o cartão grava com um toque, como na tela de Conciliação. Uma chamada por conta.',
+      description: 'Prepara a baixa (pagamento) de uma conta a pagar JÁ LANÇADA. Use contas_a_pagar para achar o id. Pelo sistema a baixa exige o comprovante. Se a pessoa anexou o comprovante no chat, passe anexo_id e os dados lidos (data, hora, instituição, identificador): o cartão grava com um toque e o comprovante fica salvo na conta. Sem comprovante no chat, o cartão abre a janela "Dar baixa", onde a pessoa anexa. Na conciliação pelo extrato (conciliar_extrato), passe via_extrato=true com a data e o identificador da linha. Uma chamada por conta.',
       input_schema: {
         type: 'object',
         properties: {
           conta_id: { type: 'string' },
           data_pagamento: { type: 'string', description: 'AAAA-MM-DD (do extrato ou comprovante)' },
+          hora_pagamento: { type: 'string', description: 'HH:MM, do comprovante' },
           via_extrato: { type: 'boolean' },
-          identificador: { type: 'string', description: 'Identificador da transação no extrato, se houver' },
+          identificador: { type: 'string', description: 'Identificador/autenticação da transação (extrato ou comprovante)' },
+          instituicao: { type: 'string', description: 'Banco/instituição do comprovante' },
+          anexo_id: { type: 'string', description: 'O anexo_id do comprovante anexado no chat' },
+          anexo_nome: { type: 'string' },
         },
         required: ['conta_id'],
       },
@@ -263,12 +267,16 @@ export const FERRAMENTAS_EXTRA: Record<string, Ferramenta> = {
       const data = ISO.test(texto(e.data_pagamento)) ? texto(e.data_pagamento) : undefined
       if (data && data > hojeSP()) throw new Error('Data de pagamento não pode ser futura.')
       const viaExtrato = e.via_extrato === true && !!data
+      const anexoId = texto(e.anexo_id) || undefined
+      if (anexoId && !data) throw new Error('Com o comprovante anexado, informe a data do pagamento lida nele (AAAA-MM-DD).')
+      const horaPagamento = /^\d{1,2}:\d{2}$/.test(texto(e.hora_pagamento)) ? texto(e.hora_pagamento).padStart(5, '0') : undefined
       const { nomes } = await filtroEspaco(sb, '')
       acoes.push({
         tipo: 'baixa_conta', contaId: c.id, dataPagamento: data, identificador: texto(e.identificador) || undefined, viaExtrato,
+        anexoId, anexoNome: texto(e.anexo_nome) || undefined, horaPagamento, instituicao: texto(e.instituicao) || undefined,
         resumo: `Pagar conta: ${c.descricao}${c.fornecedor ? ` (${c.fornecedor})` : ''} · ${brl(Number(c.valor))} · venc. ${br(c.data_vencimento)} · ${c.espaco_id ? nomes.get(c.espaco_id) : 'Todos'}`,
       })
-      return { ok: true, mensagem: viaExtrato ? 'Cartão mostrado: a pessoa confere com o extrato e toca em "Confirmar pagamento".' : 'Cartão mostrado: abre a janela "Dar baixa", onde a pessoa anexa o comprovante. Ainda NÃO está paga.' }
+      return { ok: true, mensagem: anexoId ? 'Cartão mostrado: a pessoa confere e toca em "Confirmar pagamento"; o comprovante do chat fica salvo na conta. Ainda NÃO está paga.' : viaExtrato ? 'Cartão mostrado: a pessoa confere com o extrato e toca em "Confirmar pagamento".' : 'Cartão mostrado: abre a janela "Dar baixa", onde a pessoa anexa o comprovante. Ainda NÃO está paga.' }
     },
   },
 

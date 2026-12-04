@@ -6,10 +6,12 @@
 
 import { useRef, useState } from 'react'
 import { Paperclip, Loader2 } from 'lucide-react'
+import { guardarAnexo } from './anexos-chat'
 
 export interface FichaLida {
   arquivo: string
   descricao: string
+  anexoId?: string // código do arquivo guardado na página (para anexar ao confirmar a baixa)
 }
 
 // Foto grande do celular passa do limite de envio: reduz para JPEG ~1600 px.
@@ -50,7 +52,7 @@ export default function BotaoAnexo({ onLido, onErro, disabled, pergunta }: {
       const res = await fetch('/api/assistente/anexo', { method: 'POST', body: fd })
       const j = await res.json().catch(() => ({ error: 'Resposta inválida do servidor.' }))
       if (!res.ok) throw new Error(j.error ?? 'Não consegui ler o documento.')
-      onLido({ arquivo: file.name, descricao: String(j.descricao ?? '') })
+      onLido({ arquivo: file.name, descricao: String(j.descricao ?? ''), anexoId: guardarAnexo(file) })
     } catch (e) {
       onErro(e instanceof Error ? e.message : 'Não consegui ler o documento.')
     } finally {
@@ -80,5 +82,6 @@ export default function BotaoAnexo({ onLido, onErro, disabled, pergunta }: {
 export function textoDaFicha(f: FichaLida, pedido: string): string {
   // Nome do arquivo e leitura sem marcação: um nome ou texto forjado não fecha a etiqueta <anexo>.
   const limpo = (t: string) => t.replace(/[<>"]/g, ' ')
-  return `${pedido || 'Veja o arquivo que anexei.'}\n\n<anexo arquivo="${limpo(f.arquivo)}">\n${limpo(f.descricao)}\n</anexo>`
+  const codigo = f.anexoId ? ` anexo_id="${limpo(f.anexoId)}"` : ''
+  return `${pedido || 'Veja o arquivo que anexei.'}\n\n<anexo arquivo="${limpo(f.arquivo)}"${codigo}>\n${limpo(f.descricao)}\n</anexo>`
 }

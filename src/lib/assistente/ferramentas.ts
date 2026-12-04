@@ -35,18 +35,20 @@ export type AcaoProposta =
   // Abre o painel do evento já na ação pedida (contrato, cancelar, reagendar, converter).
   | { tipo: 'evento'; eventoId: string; acao: 'gerar_contrato' | 'cancelar' | 'reagendar' | 'converter' | 'ver'; novaData?: string; resumo: string }
   // Abre a janela "Editar parcela" para dar baixa.
-  | { tipo: 'baixa'; receitaId: string; resumo: string; dataPagamento?: string; forma?: string }
+  // anexoId: comprovante anexado no chat; ao confirmar, vai para a parcela (o dono vê no Plano de Pagamento do evento).
+  | { tipo: 'baixa'; receitaId: string; resumo: string; dataPagamento?: string; forma?: string; anexoId?: string; anexoNome?: string }
   // Abre "Novo Evento" preenchido com a ficha do cliente (depois oferece gerar o contrato).
   | { tipo: 'cadastro_evento'; ficha: FichaCliente; resumo: string }
   // Abre o atendimento (chat do cliente) criado com os dados, para montar o orçamento.
   // Novo orçamento: o atendimento só é criado quando a pessoa toca no cartão.
   | { tipo: 'atendimento'; atendimentoId?: string; novo?: { titulo: string; estado: Record<string, unknown>; mensagens: Record<string, unknown>[]; espaco_slug: string | null; data_evento: string | null }; resumo: string }
   // Abre "Nova Conta a Pagar" já preenchida.
-  | { tipo: 'conta'; campos: { descricao: string; valor: number; vencimento: string; categoria: string; subcategoria: string; espaco: string; fornecedor?: string; observacoes?: string }; resumo: string }
+  | { tipo: 'conta'; campos: { descricao: string; valor: number; vencimento: string; categoria: string; subcategoria: string; espaco: string; fornecedor?: string; observacoes?: string }; resumo: string; anexoId?: string; anexoNome?: string }
   // Altera campos de um evento: grava com um toque (com Desfazer) ou abre a edição preenchida.
   | { tipo: 'editar_evento'; eventoId: string; alteracoes: AlteracoesEvento; mudancas: string[]; resumo: string }
   // Baixa de conta a pagar existente. viaExtrato: o extrato do banco é o comprovante (como na Conciliação).
-  | { tipo: 'baixa_conta'; contaId: string; resumo: string; dataPagamento?: string; identificador?: string; viaExtrato?: boolean }
+  // Com anexoId (comprovante do chat) grava com um toque: o comprovante vai junto, como na janela "Dar baixa".
+  | { tipo: 'baixa_conta'; contaId: string; resumo: string; dataPagamento?: string; identificador?: string; viaExtrato?: boolean; anexoId?: string; anexoNome?: string; horaPagamento?: string; instituicao?: string }
   // Texto pronto para o staff mandar ao cliente (copiar ou abrir no WhatsApp do celular).
   | { tipo: 'mensagem'; titulo: string; texto: string; telefone?: string; resumo: string }
   // Documento de pagamento do staff de um evento (o cartão gera o PDF; nada é gravado).
@@ -461,6 +463,8 @@ const FERRAMENTAS: Record<string, Ferramenta> = {
           receita_id: { type: 'string' },
           data_pagamento: { type: 'string', description: 'AAAA-MM-DD; se não souber, deixe em branco (o cartão usa hoje)' },
           forma_pagamento: { type: 'string', enum: ['PIX', 'Transferência', 'Dinheiro', 'Cartão de Crédito', 'Cartão de Débito', 'Cheque'] },
+          anexo_id: { type: 'string', description: 'O anexo_id do comprovante anexado no chat (etiqueta <anexo anexo_id="...">). Sempre passe quando a baixa vier de um comprovante anexado: ele fica salvo na parcela.' },
+          anexo_nome: { type: 'string', description: 'Nome do arquivo do comprovante' },
         },
         required: ['receita_id'],
       },
@@ -471,7 +475,7 @@ const FERRAMENTAS: Record<string, Ferramenta> = {
       if (!r) throw new Error('Parcela não encontrada (ou sem acesso).')
       if (r.status === 'pago') throw new Error('Esta parcela já está paga.')
       const dataPagamento = ISO.test(texto(e.data_pagamento)) ? texto(e.data_pagamento) : undefined
-      acoes.push({ tipo: 'baixa', receitaId: r.id, dataPagamento, forma: texto(e.forma_pagamento) || undefined, resumo: `Dar baixa: ${r.cliente} · ${r.parcela_label ?? r.descricao ?? 'parcela'} · R$ ${Number(r.valor).toLocaleString('pt-BR', { minimumFractionDigits: 2 })} · venc. ${String(r.data).split('-').reverse().join('/')}` })
+      acoes.push({ tipo: 'baixa', receitaId: r.id, dataPagamento, forma: texto(e.forma_pagamento) || undefined, anexoId: texto(e.anexo_id) || undefined, anexoNome: texto(e.anexo_nome) || undefined, resumo: `Dar baixa: ${r.cliente} · ${r.parcela_label ?? r.descricao ?? 'parcela'} · R$ ${Number(r.valor).toLocaleString('pt-BR', { minimumFractionDigits: 2 })} · venc. ${String(r.data).split('-').reverse().join('/')}` })
       return { ok: true, mensagem: 'Cartão mostrado; a pessoa confere data e forma e toca em "Confirmar baixa". Ainda NÃO está paga: não diga que deu baixa.' }
     },
   },
@@ -492,6 +496,8 @@ const FERRAMENTAS: Record<string, Ferramenta> = {
           espaco: { type: 'string', description: 'Nome do espaço' },
           fornecedor: { type: 'string' },
           observacoes: { type: 'string' },
+          anexo_id: { type: 'string', description: 'O anexo_id do boleto/nota anexado no chat: o documento fica salvo na conta' },
+          anexo_nome: { type: 'string' },
         },
         required: ['descricao', 'valor', 'vencimento', 'categoria', 'subcategoria', 'espaco'],
       },
@@ -506,7 +512,7 @@ const FERRAMENTAS: Record<string, Ferramenta> = {
         descricao: texto(e.descricao), valor, vencimento: texto(e.vencimento), categoria: texto(e.categoria), subcategoria: texto(e.subcategoria),
         espaco: nomes.get(id)!, fornecedor: texto(e.fornecedor) || undefined, observacoes: texto(e.observacoes) || undefined,
       }
-      acoes.push({ tipo: 'conta', campos, resumo: `Nova conta: ${campos.descricao} · R$ ${valor.toLocaleString('pt-BR', { minimumFractionDigits: 2 })} · venc. ${campos.vencimento.split('-').reverse().join('/')} · ${campos.espaco}` })
+      acoes.push({ tipo: 'conta', campos, anexoId: texto(e.anexo_id) || undefined, anexoNome: texto(e.anexo_nome) || undefined, resumo: `Nova conta: ${campos.descricao} · R$ ${valor.toLocaleString('pt-BR', { minimumFractionDigits: 2 })} · venc. ${campos.vencimento.split('-').reverse().join('/')} · ${campos.espaco}` })
       return { ok: true, mensagem: 'Cartão mostrado; a pessoa confere e toca em "Lançar agora". Ainda NÃO está lançada: não diga que lançou.' }
     },
   },
