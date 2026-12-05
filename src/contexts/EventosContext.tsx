@@ -1,5 +1,6 @@
 'use client'
 
+import { exigirAnoValido } from '@/lib/datas-validas'
 import { createContext, useContext, useState, useEffect, useCallback } from 'react'
 import type { ReactNode } from 'react'
 import { createClient } from '@/lib/supabase/client'
@@ -197,6 +198,7 @@ export function EventosProvider({ children }: { children: ReactNode }) {
   useEffect(() => { load() }, [load])
 
   async function addEvento(e: Evento) {
+    exigirAnoValido({ 'Data do evento': e.data })
     const supabase = createClient()
     const { data: espacoRow } = await supabase.from('espacos').select('id').eq('nome', e.espaco).single()
     const { data: { user } } = await supabase.auth.getUser()
@@ -234,6 +236,7 @@ export function EventosProvider({ children }: { children: ReactNode }) {
   }
 
   async function updateEvento(e: Evento) {
+    exigirAnoValido({ 'Data do evento': e.data })
     const supabase = createClient()
     const { data: espacoRow } = await supabase.from('espacos').select('id').eq('nome', e.espaco).single()
 
