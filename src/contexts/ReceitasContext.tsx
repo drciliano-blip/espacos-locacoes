@@ -1,5 +1,6 @@
 'use client'
 
+import { exigirAnoValido } from '@/lib/datas-validas'
 import { createContext, useContext, useState, useEffect, useCallback } from 'react'
 import type { ReactNode } from 'react'
 import { createClient } from '@/lib/supabase/client'
@@ -276,6 +277,7 @@ export function ReceitasProvider({ children }: { children: ReactNode }) {
   useEffect(() => { load() }, [load])
 
   async function addReceita(input: NovaReceitaInput): Promise<Receita> {
+    exigirAnoValido({ 'Data': input.data, 'Data de recebimento': input.dataRecebimento, 'Data de competência': input.dataCompetencia })
     const bloqueio = bloqueioPorFechamento(fechamentos, null, { espaco: input.espaco, pago: input.status === 'pago', data: dataEfetivaReceita(input) })
     if (bloqueio) throw new Error(mensagemPeriodoFechado(bloqueio))
 
@@ -329,6 +331,7 @@ export function ReceitasProvider({ children }: { children: ReactNode }) {
   }
 
   async function syncParcelasDoEvento(input: SyncParcelasInput) {
+    for (const p of input.parcelas) exigirAnoValido({ [`Vencimento da parcela "${p.label ?? ''}"`]: p.data })
     const supabase = createClient()
 
     const { data: categoriaRow } = await supabase.from('categorias_receita').select('id').eq('slug', 'aluguel').single()
@@ -440,6 +443,7 @@ export function ReceitasProvider({ children }: { children: ReactNode }) {
   }
 
   async function updateReceita(id: string, patch: BaixaReceitaInput) {
+    exigirAnoValido({ 'Vencimento': patch.data, 'Data de pagamento': patch.dataRecebimento, 'Data de competência': patch.dataCompetencia })
     const existente = receitas.find(r => r.id === id)
     if (existente) {
       const bloqueio = bloqueioPorFechamento(fechamentos, { espaco: existente.espaco, pago: existente.status === 'pago', data: dataEfetivaReceita(existente) }, {
@@ -517,6 +521,7 @@ export function ReceitasProvider({ children }: { children: ReactNode }) {
   }
 
   async function editarReceita(id: string, patch: EditarReceitaInput) {
+    exigirAnoValido({ 'Data': patch.data, 'Data de recebimento': patch.dataRecebimento, 'Data de competência': patch.dataCompetencia })
     const existente = receitas.find(r => r.id === id)
     if (existente) {
       const bloqueio = bloqueioPorFechamento(fechamentos, { espaco: existente.espaco, pago: existente.status === 'pago', data: dataEfetivaReceita(existente) }, {

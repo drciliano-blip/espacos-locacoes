@@ -1,5 +1,6 @@
 'use client'
 
+import { exigirAnoValido } from '@/lib/datas-validas'
 import { createContext, useContext, useState, useEffect, useCallback } from 'react'
 import type { ReactNode } from 'react'
 import { createClient } from '@/lib/supabase/client'
@@ -141,6 +142,7 @@ export function ContasPagarProvider({ children }: { children: ReactNode }) {
   useEffect(() => { load() }, [load])
 
   async function addConta(c: ContaPagar) {
+    exigirAnoValido({ 'Vencimento': c.dataVencimento, 'Data de pagamento': c.dataPagamento })
     const bloqueio = bloqueioPorFechamento(fechamentos, null, { espaco: c.espaco, pago: c.status === 'pago', data: dataEfetivaConta(c) })
     if (bloqueio) throw new Error(mensagemPeriodoFechado(bloqueio))
 
@@ -189,6 +191,7 @@ export function ContasPagarProvider({ children }: { children: ReactNode }) {
   }
 
   async function updateConta(c: ContaPagar) {
+    exigirAnoValido({ 'Vencimento': c.dataVencimento, 'Data de pagamento': c.dataPagamento })
     const existente = contas.find(x => x.id === c.id)
     if (existente) {
       const bloqueio = bloqueioPorFechamento(fechamentos, { espaco: existente.espaco, pago: existente.status === 'pago', data: dataEfetivaConta(existente) }, { espaco: c.espaco, pago: c.status === 'pago', data: dataEfetivaConta(c) })
@@ -276,6 +279,7 @@ export function ContasPagarProvider({ children }: { children: ReactNode }) {
   }
 
   async function addContasSerie(base: ContaPagar, meses: number) {
+    exigirAnoValido({ 'Vencimento': base.dataVencimento, 'Data de pagamento': base.dataPagamento })
     const total = Math.max(1, Math.min(60, Math.floor(meses)))
     const serieId = crypto.randomUUID()
     const supabase = createClient()
@@ -321,6 +325,7 @@ export function ContasPagarProvider({ children }: { children: ReactNode }) {
   }
 
   async function updateSerieAPartirDe(c: ContaPagar) {
+    exigirAnoValido({ 'Vencimento': c.dataVencimento, 'Data de pagamento': c.dataPagamento })
     await updateConta(c)
     const outras = proximasDaSerie(c).filter(x => x.id !== c.id)
     if (outras.length === 0) return 1
@@ -354,6 +359,7 @@ export function ContasPagarProvider({ children }: { children: ReactNode }) {
   }
 
   async function darBaixa(id: string, dataPagamento: string, horaPagamento?: string, comprovanteInstituicao?: string, comprovanteIdentificador?: string) {
+    exigirAnoValido({ 'Data de pagamento': dataPagamento })
     const existente = contas.find(c => c.id === id)
     if (existente) {
       const bloqueio = bloqueioPorFechamento(fechamentos, { espaco: existente.espaco, pago: existente.status === 'pago', data: dataEfetivaConta(existente) }, { espaco: existente.espaco, pago: true, data: dataPagamento })
@@ -386,6 +392,7 @@ export function ContasPagarProvider({ children }: { children: ReactNode }) {
   }
 
   async function corrigirDataPagamento(id: string, dataPagamento?: string, horaPagamento?: string, comprovanteInstituicao?: string, comprovanteIdentificador?: string) {
+    exigirAnoValido({ 'Data de pagamento': dataPagamento })
     const existente = contas.find(c => c.id === id)
     if (existente) {
       const bloqueio = bloqueioPorFechamento(fechamentos, { espaco: existente.espaco, pago: existente.status === 'pago', data: dataEfetivaConta(existente) }, { espaco: existente.espaco, pago: true, data: dataPagamento ?? dataEfetivaConta(existente) })
