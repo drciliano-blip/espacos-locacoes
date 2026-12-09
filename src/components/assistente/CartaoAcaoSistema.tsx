@@ -14,7 +14,7 @@ import PagamentoStaffPDF from './PagamentoStaffPDF'
 import { useRouter } from 'next/navigation'
 import {
   CalendarClock, FileSignature, Ban, Banknote, Receipt, ExternalLink, CheckCircle2, FileText, CalendarPlus, Loader2, Undo2, AlertTriangle,
-  PencilLine, MessageSquareText, Copy, Download, Eye, ListOrdered, Lock, Users, Paperclip, type LucideIcon,
+  PencilLine, MessageSquareText, Copy, Download, Eye, ListOrdered, Lock, Users, Paperclip, BookMarked, type LucideIcon,
 } from 'lucide-react'
 import { pegarAnexo } from './anexos-chat'
 import { useEventos } from '@/contexts/EventosContext'
@@ -65,6 +65,7 @@ function iconeDe(acao: AcaoSistema): LucideIcon {
     case 'plano': return ListOrdered
     case 'fechamento': return Lock
     case 'socio': return Users
+    case 'regra_conciliacao': return BookMarked
     case 'evento': return acao.acao === 'gerar_contrato' ? FileSignature : acao.acao === 'cancelar' ? Ban : CalendarClock
   }
 }
@@ -80,7 +81,7 @@ function rotuloDe(acao: AcaoSistema): string {
     case 'plano': return 'Abrir e conferir o plano'
     case 'fechamento': return 'Abrir "Fechar Período"'
     case 'socio': return acao.lancamento === 'aporte' ? 'Abrir "+ Aporte" preenchido' : 'Abrir "+ Retirada" preenchida'
-    case 'mensagem': case 'arquivo': case 'pagamento_staff': return ''
+    case 'mensagem': case 'arquivo': case 'pagamento_staff': case 'regra_conciliacao': return ''
     case 'evento': return { gerar_contrato: 'Abrir e gerar contrato', cancelar: 'Abrir cancelamento', reagendar: 'Abrir e alterar data', converter: 'Abrir e confirmar', ver: 'Abrir evento' }[acao.acao]
   }
 }
@@ -134,7 +135,7 @@ export default function CartaoAcaoSistema({ acao, feita, onFeita, desfazer, onDe
   // Comprovante/documento anexado no chat que vai junto ao confirmar (se ainda está na página).
   const anexoId = acao.tipo === 'baixa' || acao.tipo === 'conta' || acao.tipo === 'baixa_conta' ? acao.anexoId : undefined
   const anexo = pegarAnexo(anexoId)
-  const direto = acao.tipo === 'baixa' || acao.tipo === 'editar_evento'
+  const direto = acao.tipo === 'baixa' || acao.tipo === 'editar_evento' || acao.tipo === 'regra_conciliacao'
     || (acao.tipo === 'conta' && exec.podeLancarDireto(acao) && !duplicada)
     || (acao.tipo === 'baixa_conta' && (!!acao.viaExtrato || !!anexo))
 
@@ -145,6 +146,7 @@ export default function CartaoAcaoSistema({ acao, feita, onFeita, desfazer, onDe
         : acao.tipo === 'conta' ? await exec.lancarConta(acao)
         : acao.tipo === 'editar_evento' ? await exec.editarEvento(acao)
         : acao.tipo === 'baixa_conta' ? await exec.pagarContaPeloExtrato(acao)
+        : acao.tipo === 'regra_conciliacao' ? await exec.guardarRegra(acao)
         : undefined
       onFeita?.(volta)
     } catch (e) {
@@ -226,7 +228,7 @@ export default function CartaoAcaoSistema({ acao, feita, onFeita, desfazer, onDe
   const idEvento = acao.tipo === 'evento' || acao.tipo === 'editar_evento' || acao.tipo === 'plano' ? acao.eventoId : undefined
   const evento = idEvento ? eventos.find(e => e.id === idEvento) : undefined
   const parcela = acao.tipo === 'baixa' ? receitas.find(r => r.id === acao.receitaId) : undefined
-  const rotuloDireto = acao.tipo === 'baixa' ? 'Confirmar baixa' : acao.tipo === 'editar_evento' ? 'Confirmar alteração' : acao.tipo === 'baixa_conta' ? 'Confirmar pagamento' : 'Lançar agora'
+  const rotuloDireto = acao.tipo === 'baixa' ? 'Confirmar baixa' : acao.tipo === 'editar_evento' ? 'Confirmar alteração' : acao.tipo === 'baixa_conta' ? 'Confirmar pagamento' : acao.tipo === 'regra_conciliacao' ? 'Guardar regra' : 'Lançar agora'
 
   return (
     <div className="mt-2 rounded-lg border border-[#072A43]/20 bg-app-surface p-2.5 text-app-text">
@@ -248,6 +250,9 @@ export default function CartaoAcaoSistema({ acao, feita, onFeita, desfazer, onDe
       {anexoId && !feita && (anexo
         ? <p className="mt-1 flex items-center gap-1 text-[11px] text-emerald-700"><Paperclip className="h-3.5 w-3.5 shrink-0" /> {acao.tipo === 'conta' ? 'Documento' : 'Comprovante'} &quot;{anexo.name}&quot; será anexado {acao.tipo === 'baixa' ? 'na parcela (aparece no Plano de Pagamento do evento)' : 'na conta'} ao confirmar.</p>
         : <p className="mt-1 flex items-start gap-1 text-[11px] text-amber-700"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" /> O arquivo anexado no chat não está mais nesta página (ela foi recarregada). Anexe de novo no chat, ou abra a janela e anexe lá.</p>)}
+      {acao.tipo === 'regra_conciliacao' && (
+        <p className="mt-1 text-[11px] text-app-muted">{acao.regra.explicacao} Nas próximas conferências do extrato, linhas com &quot;{acao.regra.padrao_texto}&quot; já vêm explicadas.</p>
+      )}
       {acao.tipo === 'mensagem' && (
         <p className="mt-1.5 whitespace-pre-wrap rounded-md bg-app-surface2 px-2.5 py-2 text-xs [overflow-wrap:anywhere]">{acao.texto}</p>
       )}
@@ -296,7 +301,7 @@ export default function CartaoAcaoSistema({ acao, feita, onFeita, desfazer, onDe
             <button type="button" onClick={gravarDireto} disabled={gravando || bloqueado || (acao.tipo === 'baixa' && (!forma || !dataPag))} className={btn}>
               {gravando ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />} {rotuloDireto}
             </button>
-            <button type="button" onClick={abrir} disabled={bloqueado} className={btnSec}><ExternalLink className="h-3.5 w-3.5" /> Abrir para ajustar</button>
+            {acao.tipo !== 'regra_conciliacao' && <button type="button" onClick={abrir} disabled={bloqueado} className={btnSec}><ExternalLink className="h-3.5 w-3.5" /> Abrir para ajustar</button>}
           </div>
         </div>
       ) : (

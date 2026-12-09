@@ -14,6 +14,8 @@ import { deleteFile, getFiles, hashFile, saveFile, type StoredFile } from '@/lib
 import type { AcaoProposta } from '@/lib/assistente/ferramentas'
 import type { CategoriaContaPagar, ContaPagar, Evento } from '@/types'
 import { pegarAnexo } from './anexos-chat'
+import { createClient } from '@/lib/supabase/client'
+import { nomeDoUsuarioAtual } from '@/lib/buffet'
 
 const SEM_ANEXO = 'O comprovante anexado no chat não está mais nesta página (ela foi recarregada). Anexe o arquivo de novo no chat, ou use "Abrir para ajustar" e anexe na janela.'
 
@@ -35,6 +37,7 @@ export type AcaoBaixa = Extract<AcaoProposta, { tipo: 'baixa' }>
 export type AcaoConta = Extract<AcaoProposta, { tipo: 'conta' }>
 export type AcaoEditarEvento = Extract<AcaoProposta, { tipo: 'editar_evento' }>
 export type AcaoBaixaConta = Extract<AcaoProposta, { tipo: 'baixa_conta' }>
+export type AcaoRegraConciliacao = Extract<AcaoProposta, { tipo: 'regra_conciliacao' }>
 
 // Formas que gravam direto. Repasse de sócio e lucro de sócio têm regras
 // próprias (geram repasse): só pela janela "Editar parcela".
@@ -179,5 +182,24 @@ export function useExecutorAcoes() {
     }
   }
 
-  return { parcelaDe, darBaixa, possivelDuplicada, podeLancarDireto, lancarConta, editarEvento, pagarContaPeloExtrato }
+  // Guarda a regra da casa; desfazer só desativa (fica no histórico da tabela).
+  async function guardarRegra(a: AcaoRegraConciliacao): Promise<() => Promise<void>> {
+    const r = a.regra
+    const sb = createClient()
+    const { data, error } = await sb.from('regras_conciliacao').insert({
+      padrao_texto: r.padrao_texto, tipo: r.tipo, espaco_id: r.espacoId, acao: r.acao, socio: r.socio ?? null,
+      categoria_conta: r.categoriaConta ?? null, subcategoria_conta: r.subcategoriaConta ?? null, tipo_entrada: r.tipoEntrada ?? null,
+      explicacao: r.explicacao, created_by_nome: (await nomeDoUsuarioAtual()) ?? null,
+    }).select('id').single()
+    if (error) throw error
+    const rotulo = `Regra da casa "${r.padrao_texto}" · ${r.explicacao}`
+    await registrar('Regra de conciliação criada', rotulo, r.espacoId ? r.espaco : undefined)
+    return async () => {
+      const { error: e2 } = await sb.from('regras_conciliacao').update({ ativo: false, updated_at: new Date().toISOString() }).eq('id', data.id)
+      if (e2) throw e2
+      await registrar('Regra de conciliação desativada', rotulo, r.espacoId ? r.espaco : undefined)
+    }
+  }
+
+  return { parcelaDe, darBaixa, possivelDuplicada, podeLancarDireto, lancarConta, editarEvento, pagarContaPeloExtrato, guardarRegra }
 }

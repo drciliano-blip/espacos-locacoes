@@ -12,6 +12,7 @@ import { aplicarPatch } from './calculo-estado'
 import { mensagemInicial } from './roteiro'
 import { ISO, LIMITE, dias, filtroEspaco, hojeSP, juntar, norm, periodo, texto, type Entrada, type Ferramenta, type Tool } from './ferramentas-util'
 import { FERRAMENTAS_EXTRA } from './ferramentas-extra'
+import { FERRAMENTAS_EXTRATO } from './ferramentas-extrato'
 
 // Campos de evento que o assistente pode propor alterar (nomes do tipo Evento).
 export type AlteracoesEvento = Partial<Record<
@@ -19,6 +20,12 @@ export type AlteracoesEvento = Partial<Record<
   | 'observacoes' | 'observacoesTecnicas' | 'tipoEvento' | 'decoracao' | 'statusVistoria' | 'valor' | 'cliente',
   string | number
 >>
+
+export interface RegraConciliacaoProposta {
+  padrao_texto: string; tipo: 'entrada' | 'saida' | 'qualquer'; espacoId: string | null; espaco: string
+  acao: 'transferencia' | 'ignorar' | 'retirada_socio' | 'despesa' | 'receita' | 'perguntar'
+  socio?: string; categoriaConta?: string; subcategoriaConta?: string; tipoEntrada?: string; explicacao: string
+}
 
 export type AcaoProposta =
   | {
@@ -61,6 +68,8 @@ export type AcaoProposta =
   | { tipo: 'fechamento'; espaco: string; de: string; ate: string; resumo: string }
   // Abre "+ Aporte" ou "+ Retirada" preenchido na tela Financeiro.
   | { tipo: 'socio'; lancamento: 'aporte' | 'retirada'; espaco: string; socio: string; valor?: number; data?: string; descricao?: string; resumo: string }
+  // Regra da casa para a conferência do extrato (grava com um toque, com Desfazer).
+  | { tipo: 'regra_conciliacao'; regra: RegraConciliacaoProposta; resumo: string }
 
 const FERRAMENTAS: Record<string, Ferramenta> = {
   consultar_agenda: {
@@ -518,6 +527,7 @@ const FERRAMENTAS: Record<string, Ferramenta> = {
   },
 
   ...FERRAMENTAS_EXTRA,
+  ...FERRAMENTAS_EXTRATO,
 }
 
 // Usada pelo preparar_fechamento (ferramentas-extra) para reaproveitar a conferência.
