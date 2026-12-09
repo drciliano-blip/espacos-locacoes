@@ -2,8 +2,8 @@
 
 // Aba BUFFET EL — negócio separado dos espaços (quadro societário próprio).
 // Nada aqui lê ou grava receitas/contas dos espaços: só as tabelas buffet_*.
-// Etapa 1: orçamentos + cadastros. Contratos, recebimentos, despesas e o
-// fechamento próprio do buffet vêm nas próximas etapas.
+// Abas: Eventos (entradas, saídas, staff e menu servido de cada evento, com o
+// resultado do mês), Orçamentos e Cadastros.
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ChefHat, Plus, Search, FileDown, Pencil, Copy, Send, CheckCircle2, XCircle, RotateCcw } from 'lucide-react'
@@ -15,16 +15,18 @@ import {
 } from '@/lib/buffet'
 import OrcamentoModal from './OrcamentoModal'
 import CadastrosBuffet from './CadastrosBuffet'
+import EventosBuffet from './EventosBuffet'
 import PropostaBuffet from './PropostaBuffet'
 import Toast from '@/components/shared/Toast'
 
-type Aba = 'orcamentos' | 'cadastros'
+type Aba = 'eventos' | 'orcamentos' | 'cadastros'
 const FILTROS: (StatusOrcamento | 'todos')[] = ['todos', 'rascunho', 'enviado', 'aprovado', 'perdido']
 
 export default function BuffetClient() {
   const { role } = useCurrentUser()
   const podeEditarPrecos = role === 'admin' || role === 'financeiro'
-  const [aba, setAba] = useState<Aba>('orcamentos')
+  const [aba, setAba] = useState<Aba>('eventos')
+  const [autorNome, setAutorNome] = useState<string | undefined>()
   const [opcoes, setOpcoes] = useState<BuffetOpcao[]>([])
   const [tabelas, setTabelas] = useState<BuffetTabela[]>([])
   const [orcamentos, setOrcamentos] = useState<BuffetOrcamento[]>([])
@@ -53,6 +55,7 @@ export default function BuffetClient() {
       .then(([o, t, orc]) => { if (vivo) { setOpcoes(o); setTabelas(t); setOrcamentos(orc) } })
       .catch(e => { if (vivo) setErro(mensagemDeErro(e, 'Não foi possível carregar o Buffet.')) })
       .finally(() => { if (vivo) setLoading(false) })
+    nomeDoUsuarioAtual().then(n => { if (vivo) setAutorNome(n) }).catch(() => {})
     return () => { vivo = false }
   }, [])
 
@@ -133,7 +136,7 @@ export default function BuffetClient() {
         </div>
 
         <div className="flex gap-1 border-b border-app-border">
-          {([['orcamentos', 'Orçamentos'], ['cadastros', 'Cadastros e tabelas']] as [Aba, string][]).map(([k, l]) => (
+          {([['eventos', 'Eventos'], ['orcamentos', 'Orçamentos'], ['cadastros', 'Cadastros e tabelas']] as [Aba, string][]).map(([k, l]) => (
             <button key={k} onClick={() => setAba(k)}
               className={`px-3 py-2 text-sm font-medium border-b-2 -mb-px transition-colors ${aba === k ? 'border-[#25D366] text-[#128C7E]' : 'border-transparent text-app-muted hover:text-app-text'}`}>{l}</button>
           ))}
@@ -217,6 +220,10 @@ export default function BuffetClient() {
               </div>
             )}
           </>
+        )}
+
+        {!loading && aba === 'eventos' && (
+          <EventosBuffet opcoes={opcoes} orcamentos={orcamentos} podeExcluir={role === 'admin'} autorNome={autorNome} />
         )}
 
         {!loading && aba === 'cadastros' && (
