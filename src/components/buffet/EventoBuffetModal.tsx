@@ -4,18 +4,19 @@
 // Os dados e o menu se salvam juntos; entradas, saídas e staff se salvam linha
 // a linha (só depois que o evento existe).
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { X, Save, Plus, Pencil, Trash2 } from 'lucide-react'
 import { formatCurrency, formatDate, hojeISO, mensagemDeErro, parseCurrencyBR } from '@/lib/utils'
 import { useEspacos } from '@/contexts/EspacosContext'
 import type { BuffetOpcao, BuffetOrcamento, GrupoOpcao } from '@/lib/buffet'
 import {
   CATEGORIAS_ENTRADA, CATEGORIAS_SAIDA, FUNCOES_STAFF, STATUS_EVENTO_LABEL, resumirEvento,
-  excluirLancamentoBuffet, excluirStaffBuffet, salvarEventoBuffet, salvarLancamentoBuffet, salvarStaffBuffet,
+  excluirLancamentoBuffet, excluirStaffBuffet, locacoesDoEspacoNoDia, type LocacaoNoDia, salvarEventoBuffet, salvarLancamentoBuffet, salvarStaffBuffet,
   type BuffetEvento, type BuffetLancamento, type BuffetStaff, type EventoInput, type StatusEventoBuffet, type TipoLancamento,
 } from '@/lib/buffet-eventos'
 
 const inputCls = 'w-full rounded-lg border border-app-border2 bg-app-surface2 px-2.5 py-1.5 text-sm text-app-text focus:outline-none'
+const OUTRO = 'outro'
 const moeda = (v?: number) => (v === undefined ? '' : formatCurrency(v).replace(/^R\$\s*/, ''))
 
 function Campo({ label, obrig, erro, children, className }: { label: string; obrig?: boolean; erro?: boolean; children: React.ReactNode; className?: string }) {
@@ -28,19 +29,23 @@ function Campo({ label, obrig, erro, children, className }: { label: string; obr
 }
 
 interface FormEvento {
-  status: StatusEventoBuffet; clienteNome: string; nomeEvento: string; tipoEvento: string; dataEvento: string; local: string
+  status: StatusEventoBuffet; clienteNome: string; nomeEvento: string; tipoEvento: string; dataEvento: string; horaInicio: string; horaFim: string
+  espacoId: string; local: string
   convidados: string; valorContratado: string; orcamentoId: string; comidas: string[]; bebidas: string[]; extras: string[]
   cardapioDetalhe: string; observacoes: string
 }
 const formEvento = (e?: Partial<BuffetEvento>): FormEvento => ({
   status: e?.status ?? 'confirmado', clienteNome: e?.clienteNome ?? '', nomeEvento: e?.nomeEvento ?? '', tipoEvento: e?.tipoEvento ?? '',
-  dataEvento: e?.dataEvento ?? '', local: e?.local ?? '', convidados: e?.convidados ? String(e.convidados) : '',
+  dataEvento: e?.dataEvento ?? '', horaInicio: e?.horaInicio ?? '', horaFim: e?.horaFim ?? '',
+  espacoId: e?.espacoId ?? (e && !e.espacoId && e.local ? OUTRO : ''), local: e?.espacoId ? '' : (e?.local ?? ''), convidados: e?.convidados ? String(e.convidados) : '',
   valorContratado: moeda(e?.valorContratado), orcamentoId: e?.orcamentoId ?? '', comidas: e?.comidas ?? [], bebidas: e?.bebidas ?? [],
   extras: e?.extras ?? [], cardapioDetalhe: e?.cardapioDetalhe ?? '', observacoes: e?.observacoes ?? '',
 })
 
-export default function EventoBuffetModal({ evento, opcoes, orcamentos, lancamentos, staff, podeExcluir, autorNome, onClose, onEvento, onLancamento, onLancamentoExcluido, onStaff, onStaffExcluido }: {
+export default function EventoBuffetModal({ evento, eventos = [], dataInicial, opcoes, orcamentos, lancamentos, staff, podeExcluir, autorNome, onClose, onEvento, onLancamento, onLancamentoExcluido, onStaff, onStaffExcluido }: {
   evento?: BuffetEvento
+  eventos?: BuffetEvento[]
+  dataInicial?: string
   opcoes: BuffetOpcao[]
   orcamentos: BuffetOrcamento[]
   lancamentos: BuffetLancamento[]
@@ -54,9 +59,10 @@ export default function EventoBuffetModal({ evento, opcoes, orcamentos, lancamen
   onStaff: (s: BuffetStaff) => void
   onStaffExcluido: (id: string) => void
 }) {
-  const { espacosNomes } = useEspacos()
+  const { espacosConfig } = useEspacos()
   const [atual, setAtual] = useState<BuffetEvento | undefined>(evento)
-  const [f, setF] = useState<FormEvento>(() => formEvento(evento))
+  const [f, setF] = useState<FormEvento>(() => formEvento(evento ?? (dataInicial ? { dataEvento: dataInicial } : undefined)))
+  const [locacoes, setLocacoes] = useState<LocacaoNoDia[] | null>(null)
   const [submitted, setSubmitted] = useState(false)
   const [saving, setSaving] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
@@ -67,6 +73,18 @@ export default function EventoBuffetModal({ evento, opcoes, orcamentos, lancamen
   const resumo = useMemo(() => (atual ? resumirEvento(atual.id, lancamentos, staff) : undefined), [atual, lancamentos, staff])
 
   const errors = { clienteNome: !f.clienteNome.trim(), dataEvento: !f.dataEvento }
+  const espacoReal = f.espacoId && f.espacoId !== OUTRO ? f.espacoId : ''
+
+  // Locação do espaço no mesmo dia (agenda dos espaços) e outro buffet no mesmo espaço/dia.
+  useEffect(() => {
+    if (!espacoReal || !f.dataEvento) return
+    let vivo = true
+    locacoesDoEspacoNoDia(espacoReal, f.dataEvento).then(l => { if (vivo) setLocacoes(l) }).catch(() => { if (vivo) setLocacoes(null) })
+    return () => { vivo = false }
+  }, [espacoReal, f.dataEvento])
+  const outrosBuffets = espacoReal && f.dataEvento
+    ? eventos.filter(e => e.id !== atual?.id && e.status !== 'cancelado' && e.espacoId === espacoReal && e.dataEvento === f.dataEvento)
+    : []
 
   function usarOrcamento(id: string) {
     set('orcamentoId', id)
@@ -74,7 +92,11 @@ export default function EventoBuffetModal({ evento, opcoes, orcamentos, lancamen
     if (!o) return
     setF(x => ({
       ...x, orcamentoId: id, clienteNome: x.clienteNome || o.clienteNome, tipoEvento: x.tipoEvento || (o.tipoEvento ?? ''),
-      dataEvento: x.dataEvento || (o.dataEvento ?? ''), local: x.local || (o.local ?? ''), convidados: x.convidados || (o.convidados ? String(o.convidados) : ''),
+      dataEvento: x.dataEvento || (o.dataEvento ?? ''),
+      ...(!x.espacoId && o.local ? (() => {
+        const esp = espacosConfig.find(e => e.nome.toLowerCase() === o.local!.trim().toLowerCase())
+        return esp?.id ? { espacoId: esp.id, local: '' } : { espacoId: OUTRO, local: o.local! }
+      })() : {}), convidados: x.convidados || (o.convidados ? String(o.convidados) : ''),
       valorContratado: x.valorContratado || moeda(o.valorFinal),
       comidas: x.comidas.length ? x.comidas : o.comidas, bebidas: x.bebidas.length ? x.bebidas : o.bebidas, extras: x.extras.length ? x.extras : o.extras,
     }))
@@ -92,7 +114,9 @@ export default function EventoBuffetModal({ evento, opcoes, orcamentos, lancamen
     try {
       const input: EventoInput = {
         status: f.status, clienteNome: f.clienteNome.trim(), nomeEvento: f.nomeEvento.trim() || undefined, tipoEvento: f.tipoEvento || undefined,
-        dataEvento: f.dataEvento, local: f.local.trim() || undefined, convidados: parseInt(f.convidados, 10) || undefined,
+        dataEvento: f.dataEvento, horaInicio: f.horaInicio || undefined, horaFim: f.horaFim || undefined,
+        espacoId: espacoReal || undefined,
+        local: espacoReal ? espacosConfig.find(e => e.id === espacoReal)?.nome : (f.local.trim() || undefined), convidados: parseInt(f.convidados, 10) || undefined,
         valorContratado: f.valorContratado ? parseCurrencyBR(f.valorContratado) : undefined, orcamentoId: f.orcamentoId || undefined,
         comidas: f.comidas, bebidas: f.bebidas, extras: f.extras,
         cardapioDetalhe: f.cardapioDetalhe.trim() || undefined, observacoes: f.observacoes.trim() || undefined,
@@ -173,10 +197,32 @@ export default function EventoBuffetModal({ evento, opcoes, orcamentos, lancamen
               <Campo label="Cliente" obrig erro={submitted && errors.clienteNome} className="col-span-2"><input className={inputCls} value={f.clienteNome} onChange={e => set('clienteNome', e.target.value)} /></Campo>
               <Campo label="Nome do evento" className="col-span-2"><input className={inputCls} value={f.nomeEvento} onChange={e => set('nomeEvento', e.target.value)} /></Campo>
               <Campo label="Data" obrig erro={submitted && errors.dataEvento}><input className={inputCls} type="date" value={f.dataEvento} onChange={e => set('dataEvento', e.target.value)} /></Campo>
-              <Campo label="Local">
-                <input className={inputCls} list="buffet-ev-locais" placeholder="Espaço ou endereço" value={f.local} onChange={e => set('local', e.target.value)} />
-                <datalist id="buffet-ev-locais">{espacosNomes.map(n => <option key={n} value={n} />)}</datalist>
+              <Campo label="Espaço">
+                <select className={`${inputCls} cursor-pointer`} value={f.espacoId} onChange={e => { set('espacoId', e.target.value); setLocacoes(null) }}>
+                  <option value="">— Selecione —</option>
+                  {espacosConfig.filter(e => e.id).map(e => <option key={e.id} value={e.id}>{e.nome}</option>)}
+                  <option value={OUTRO}>Outro local (endereço)</option>
+                </select>
               </Campo>
+              <Campo label="Início"><input className={inputCls} type="time" value={f.horaInicio} onChange={e => set('horaInicio', e.target.value)} /></Campo>
+              <Campo label="Término"><input className={inputCls} type="time" value={f.horaFim} onChange={e => set('horaFim', e.target.value)} /></Campo>
+              {f.espacoId === OUTRO && (
+                <Campo label="Endereço do evento" className="col-span-2 sm:col-span-4"><input className={inputCls} placeholder="Rua, número, bairro, cidade" value={f.local} onChange={e => set('local', e.target.value)} /></Campo>
+              )}
+              {espacoReal && f.dataEvento && (locacoes !== null || outrosBuffets.length > 0) && (
+                <div className="col-span-2 sm:col-span-4 space-y-1 text-xs">
+                  {locacoes !== null && (locacoes.length === 0
+                    ? <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-amber-700">Nenhuma locação agendada neste espaço nesta data — confira com a agenda dos espaços.</p>
+                    : <p className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-emerald-700">
+                        Locação no espaço neste dia: {locacoes.map(l => `${l.cliente}${l.nomeEvento ? ` — ${l.nomeEvento}` : ''}${l.horaInicio ? ` (${l.horaInicio}${l.horaFim ? `–${l.horaFim}` : ''})` : ''}${l.status !== 'confirmado' ? ' · em negociação' : ''}`).join('; ')}
+                      </p>)}
+                  {outrosBuffets.length > 0 && (
+                    <p className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-1.5 text-red-600">
+                      Já existe buffet neste espaço nesta data: {outrosBuffets.map(e => `nº ${e.numero} · ${e.clienteNome}`).join('; ')}
+                    </p>
+                  )}
+                </div>
+              )}
               <Campo label="Tipo de evento">
                 <select className={`${inputCls} cursor-pointer`} value={f.tipoEvento} onChange={e => set('tipoEvento', e.target.value)}>
                   <option value="">— Selecione —</option>

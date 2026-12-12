@@ -32,6 +32,10 @@ export interface BuffetEvento {
   nomeEvento?: string
   tipoEvento?: string
   dataEvento: string
+  horaInicio?: string
+  horaFim?: string
+  // Espaço onde o buffet serve (só agenda — não liga ao financeiro do espaço).
+  espacoId?: string
   local?: string
   convidados?: number
   valorContratado?: number
@@ -82,7 +86,8 @@ const str = (v: any): string | undefined => (v === null || v === undefined || v 
 function eventoFromRow(r: any): BuffetEvento {
   return {
     id: r.id, numero: r.numero, status: r.status, clienteNome: r.cliente_nome, nomeEvento: str(r.nome_evento),
-    tipoEvento: str(r.tipo_evento), dataEvento: r.data_evento, local: str(r.local), convidados: num(r.convidados),
+    tipoEvento: str(r.tipo_evento), dataEvento: r.data_evento, horaInicio: str(r.hora_inicio)?.slice(0, 5), horaFim: str(r.hora_fim)?.slice(0, 5),
+    espacoId: str(r.espaco_id), local: str(r.local), convidados: num(r.convidados),
     valorContratado: num(r.valor_contratado), orcamentoId: str(r.orcamento_id),
     comidas: r.comidas ?? [], bebidas: r.bebidas ?? [], extras: r.extras ?? [],
     cardapioDetalhe: str(r.cardapio_detalhe), observacoes: str(r.observacoes), createdByNome: str(r.created_by_nome),
@@ -105,7 +110,7 @@ function staffFromRow(r: any): BuffetStaff {
 function eventoToRow(e: Partial<EventoInput>) {
   const map: [keyof EventoInput, string][] = [
     ['status', 'status'], ['clienteNome', 'cliente_nome'], ['nomeEvento', 'nome_evento'], ['tipoEvento', 'tipo_evento'],
-    ['dataEvento', 'data_evento'], ['local', 'local'], ['convidados', 'convidados'], ['valorContratado', 'valor_contratado'],
+    ['dataEvento', 'data_evento'], ['horaInicio', 'hora_inicio'], ['horaFim', 'hora_fim'], ['espacoId', 'espaco_id'], ['local', 'local'], ['convidados', 'convidados'], ['valorContratado', 'valor_contratado'],
     ['orcamentoId', 'orcamento_id'], ['comidas', 'comidas'], ['bebidas', 'bebidas'], ['extras', 'extras'],
     ['cardapioDetalhe', 'cardapio_detalhe'], ['observacoes', 'observacoes'],
   ]
@@ -187,4 +192,20 @@ export function resumirEvento(eventoId: string, lancamentos: BuffetLancamento[],
     aReceber: soma(l => l.tipo === 'entrada' && l.status === 'pendente'),
     aPagar: soma(l => l.tipo === 'saida' && l.status === 'pendente') + equipe.filter(s => !s.pago).reduce((s, x) => s + x.valor, 0),
   }
+}
+
+export interface LocacaoNoDia { cliente: string; nomeEvento?: string; status: string; horaInicio?: string; horaFim?: string }
+
+// Locações do espaço na data (tabela eventos dos espaços) — só leitura, para o
+// operador ver se o espaço está reservado. Nenhum valor financeiro é lido.
+export async function locacoesDoEspacoNoDia(espacoId: string, data: string): Promise<LocacaoNoDia[]> {
+  const { data: rows, error } = await createClient().from('eventos')
+    .select('cliente, nome_evento, status, hora_inicio, hora_fim')
+    .eq('espaco_id', espacoId).eq('data', data).neq('status', 'cancelado')
+  if (error) throw error
+  /* eslint-disable-next-line @typescript-eslint/no-explicit-any */
+  return (rows ?? []).map((r: any) => ({
+    cliente: r.cliente, nomeEvento: str(r.nome_evento), status: r.status,
+    horaInicio: str(r.hora_inicio)?.slice(0, 5), horaFim: str(r.hora_fim)?.slice(0, 5),
+  }))
 }
