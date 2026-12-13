@@ -7,7 +7,7 @@ export interface StoredFile {
   name: string
   mimeType: string
   size: number
-  module: 'contas' | 'contratos' | 'agenda' | 'pagamentos' | 'espacos' | 'funcionarios' | 'fichas' | 'receitas' | 'extratos' | 'credenciamento'
+  module: 'contas' | 'contratos' | 'agenda' | 'pagamentos' | 'espacos' | 'funcionarios' | 'fichas' | 'receitas' | 'extratos' | 'credenciamento' | 'buffet'
   entityId: string
   entityName: string
   espaco?: string

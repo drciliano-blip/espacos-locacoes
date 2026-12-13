@@ -20,7 +20,7 @@ export const CATEGORIAS_ENTRADA: Record<string, string> = {
 }
 export const CATEGORIAS_SAIDA: Record<string, string> = {
   alimentos: 'Alimentos', bebidas: 'Bebidas', gelo_carvao: 'Gelo e carvão', descartaveis: 'Descartáveis',
-  equipamentos: 'Equipamentos e utensílios', mao_de_obra: 'Mão de obra terceirizada', transporte: 'Transporte', outros: 'Outras saídas',
+  taxa_espaco: 'Taxa ao espaço', equipamentos: 'Equipamentos e utensílios', mao_de_obra: 'Mão de obra terceirizada', transporte: 'Transporte', outros: 'Outras saídas',
 }
 export const FUNCOES_STAFF = ['Cozinheiro(a)', 'Churrasqueiro', 'Auxiliar de cozinha', 'Garçom', 'Bartender', 'Copeira', 'Coordenador(a)', 'Montagem', 'Limpeza']
 

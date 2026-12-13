@@ -16,6 +16,7 @@ const MODULE_LABELS: Record<StoredFile['module'], string> = {
   receitas:     'Receitas',
   extratos:     'Extratos Bancários',
   credenciamento: 'Credenciamento',
+  buffet:       'Buffet EL',
 }
 
 function iconFor(mime: string) {

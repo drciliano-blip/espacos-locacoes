@@ -14,6 +14,7 @@ import {
   excluirLancamentoBuffet, excluirStaffBuffet, locacoesDoEspacoNoDia, type LocacaoNoDia, salvarEventoBuffet, salvarLancamentoBuffet, salvarStaffBuffet,
   type BuffetEvento, type BuffetLancamento, type BuffetStaff, type EventoInput, type StatusEventoBuffet, type TipoLancamento,
 } from '@/lib/buffet-eventos'
+import AnexosBuffet from './AnexosBuffet'
 
 const inputCls = 'w-full rounded-lg border border-app-border2 bg-app-surface2 px-2.5 py-1.5 text-sm text-app-text focus:outline-none'
 const OUTRO = 'outro'
@@ -264,6 +265,7 @@ export default function EventoBuffetModal({ evento, eventos = [], dataInicial, o
                 podeExcluir={podeExcluir} onSalvo={onLancamento} onExcluido={onLancamentoExcluido} />
               <SecaoLancamentos tipo="saida" evento={atual} lista={lancamentos.filter(l => l.eventoId === atual.id && l.tipo === 'saida')}
                 podeExcluir={podeExcluir} onSalvo={onLancamento} onExcluido={onLancamentoExcluido} />
+              <AnexosBuffet eventoId={atual.id} nomeEvento={`Buffet nº ${atual.numero} · ${atual.clienteNome}`} podeExcluir={podeExcluir} />
               <SecaoStaff evento={atual} lista={staff.filter(s => s.eventoId === atual.id)} podeExcluir={podeExcluir} onSalvo={onStaff} onExcluido={onStaffExcluido} />
             </>
           ) : (
