@@ -19,13 +19,13 @@ import EventosBuffet from './EventosBuffet'
 import PropostaBuffet from './PropostaBuffet'
 import Toast from '@/components/shared/Toast'
 
-type Aba = 'eventos' | 'orcamentos' | 'cadastros'
+type Aba = 'agenda' | 'eventos' | 'orcamentos' | 'cadastros'
 const FILTROS: (StatusOrcamento | 'todos')[] = ['todos', 'rascunho', 'enviado', 'aprovado', 'perdido']
 
 export default function BuffetClient() {
   const { role } = useCurrentUser()
   const podeEditarPrecos = role === 'admin' || role === 'financeiro'
-  const [aba, setAba] = useState<Aba>('eventos')
+  const [aba, setAba] = useState<Aba>('agenda')
   const [autorNome, setAutorNome] = useState<string | undefined>()
   const [opcoes, setOpcoes] = useState<BuffetOpcao[]>([])
   const [tabelas, setTabelas] = useState<BuffetTabela[]>([])
@@ -136,7 +136,7 @@ export default function BuffetClient() {
         </div>
 
         <div className="flex gap-1 border-b border-app-border">
-          {([['eventos', 'Eventos'], ['orcamentos', 'Orçamentos'], ['cadastros', 'Cadastros e tabelas']] as [Aba, string][]).map(([k, l]) => (
+          {([['agenda', 'Agenda'], ['eventos', 'Eventos'], ['orcamentos', 'Orçamentos'], ['cadastros', 'Cadastros e tabelas']] as [Aba, string][]).map(([k, l]) => (
             <button key={k} onClick={() => setAba(k)}
               className={`px-3 py-2 text-sm font-medium border-b-2 -mb-px transition-colors ${aba === k ? 'border-[#25D366] text-[#128C7E]' : 'border-transparent text-app-muted hover:text-app-text'}`}>{l}</button>
           ))}
@@ -222,8 +222,8 @@ export default function BuffetClient() {
           </>
         )}
 
-        {!loading && aba === 'eventos' && (
-          <EventosBuffet opcoes={opcoes} orcamentos={orcamentos} podeExcluir={role === 'admin'} autorNome={autorNome} />
+        {!loading && (aba === 'eventos' || aba === 'agenda') && (
+          <EventosBuffet key={aba} modo={aba === 'agenda' ? 'agenda' : 'lista'} opcoes={opcoes} orcamentos={orcamentos} podeExcluir={role === 'admin'} autorNome={autorNome} />
         )}
 
         {!loading && aba === 'cadastros' && (

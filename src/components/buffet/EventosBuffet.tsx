@@ -4,8 +4,10 @@
 // staff e resultado de cada um, mais o total do mês (fechamento do buffet,
 // sem divisão entre sócios enquanto as cotas não estão definidas).
 
-import { useEffect, useMemo, useState } from 'react'
-import { CalendarDays, List, Plus, Search } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Plus, Search } from 'lucide-react'
+import CalendarView from '@/components/agenda/CalendarView'
+import type { Evento } from '@/types'
 import { useEspacos } from '@/contexts/EspacosContext'
 import { formatCurrency, formatDate, hojeISO, mensagemDeErro } from '@/lib/utils'
 import type { BuffetOpcao, BuffetOrcamento } from '@/lib/buffet'
@@ -17,8 +19,8 @@ import EventoBuffetModal from './EventoBuffetModal'
 
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro']
 
-export default function EventosBuffet({ opcoes, orcamentos, podeExcluir, autorNome }: {
-  opcoes: BuffetOpcao[]; orcamentos: BuffetOrcamento[]; podeExcluir: boolean; autorNome?: string
+export default function EventosBuffet({ opcoes, orcamentos, podeExcluir, autorNome, modo = 'lista' }: {
+  opcoes: BuffetOpcao[]; orcamentos: BuffetOrcamento[]; podeExcluir: boolean; autorNome?: string; modo?: 'lista' | 'agenda'
 }) {
   const [eventos, setEventos] = useState<BuffetEvento[]>([])
   const [lancamentos, setLancamentos] = useState<BuffetLancamento[]>([])
@@ -29,10 +31,12 @@ export default function EventosBuffet({ opcoes, orcamentos, podeExcluir, autorNo
   const [busca, setBusca] = useState('')
   const [aberto, setAberto] = useState<BuffetEvento | 'novo' | null>(null)
   const [dataNovo, setDataNovo] = useState<string | undefined>()
-  const [visao, setVisao] = useState<'lista' | 'agenda'>('lista')
+  const visao = modo
+  const [diaSel, setDiaSel] = useState<Date | null>(null)
   const [espacoFiltro, setEspacoFiltro] = useState('')
   const { espacosConfig } = useEspacos()
   const espacoDe = (e: BuffetEvento) => espacosConfig.find(x => x.id && x.id === e.espacoId)
+  const nomeEspaco = useCallback((e: BuffetEvento) => espacosConfig.find(x => x.id && x.id === e.espacoId)?.nome ?? (e.local ? 'Outro local' : 'Sem espaço'), [espacosConfig])
 
   useEffect(() => {
     let vivo = true
@@ -66,7 +70,7 @@ export default function EventosBuffet({ opcoes, orcamentos, podeExcluir, autorNo
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <input type="month" value={mes} onChange={e => setMes(e.target.value)} className="rounded-lg border border-app-border2 bg-app-surface px-2.5 py-1.5 text-sm text-app-text focus:outline-none" />
+        {visao === 'lista' && <input type="month" value={mes} onChange={e => setMes(e.target.value)} className="rounded-lg border border-app-border2 bg-app-surface px-2.5 py-1.5 text-sm text-app-text focus:outline-none" />}
         <div className="relative flex-1 min-w-[200px]">
           <Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-app-subtle" />
           <input value={busca} onChange={e => setBusca(e.target.value)} placeholder="Buscar cliente, evento, local ou nº"
@@ -77,14 +81,6 @@ export default function EventosBuffet({ opcoes, orcamentos, podeExcluir, autorNo
           {espacosConfig.filter(e => e.id).map(e => <option key={e.id} value={e.id}>{e.nome}</option>)}
           <option value="outro">Outros locais</option>
         </select>
-        <div className="flex rounded-lg border border-app-border2 overflow-hidden">
-          {([['lista', List, 'Lista'], ['agenda', CalendarDays, 'Agenda']] as const).map(([v, Icon, l]) => (
-            <button key={v} onClick={() => { setVisao(v); if (v === 'agenda' && !mes) setMes(hojeISO().slice(0, 7)) }}
-              className={`flex items-center gap-1 px-2.5 py-1.5 text-sm ${visao === v ? 'bg-app-surface2 text-app-text font-medium' : 'text-app-subtle hover:bg-app-surface2/60'}`}>
-              <Icon className="h-4 w-4" /> {l}
-            </button>
-          ))}
-        </div>
         <button onClick={() => { setDataNovo(undefined); setAberto('novo') }} className="flex items-center gap-1.5 rounded-lg bg-[#25D366] px-3 py-2 text-sm font-semibold text-white hover:bg-[#1fb955]">
           <Plus className="h-4 w-4" /> Novo evento
         </button>
@@ -93,7 +89,13 @@ export default function EventosBuffet({ opcoes, orcamentos, podeExcluir, autorNo
       {erro && <p className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-600">{erro}</p>}
       {loading && <p className="text-sm text-app-subtle">Carregando…</p>}
 
-      {!loading && (
+      {!loading && visao === 'agenda' && (
+        <AgendaBuffet eventos={doMes} todos={eventos} diaSel={diaSel} onDia={setDiaSel} onMes={setMes}
+          nomeEspaco={nomeEspaco}
+          onAbrir={setAberto} onNovo={d => { setDataNovo(d); setAberto('novo') }} />
+      )}
+
+      {!loading && visao === 'lista' && (
         <>
           <div className="rounded-xl border border-app-border2/60 bg-app-surface p-3 space-y-2">
             <p className="text-xs font-semibold text-app-text">Buffet em {mes ? `${MESES[m - 1]}/${ano}` : 'todos os meses'} · {doMes.filter(e => e.status !== 'cancelado').length} evento(s)</p>
@@ -117,10 +119,7 @@ export default function EventosBuffet({ opcoes, orcamentos, podeExcluir, autorNo
             )}
           </div>
 
-          {visao === 'agenda' && mes ? (
-            <AgendaMes mes={mes} eventos={doMes} corDe={e => espacoDe(e)?.dotClass ?? 'bg-gray-400'}
-              onAbrir={setAberto} onNovo={d => { setDataNovo(d); setAberto('novo') }} />
-          ) : doMes.length === 0 ? (
+          {doMes.length === 0 ? (
             <p className="rounded-xl border border-dashed border-app-border2 p-8 text-center text-sm text-app-subtle">
               Nenhum evento do buffet neste mês. Clique em &quot;Novo evento&quot; para lançar.
             </p>
@@ -171,44 +170,54 @@ export default function EventosBuffet({ opcoes, orcamentos, podeExcluir, autorNo
   )
 }
 
-// Calendário do mês: cada evento com a cor do espaço; clique no dia vazio cria
-// um evento já com a data.
-function AgendaMes({ mes, eventos, corDe, onAbrir, onNovo }: {
-  mes: string; eventos: BuffetEvento[]; corDe: (e: BuffetEvento) => string
-  onAbrir: (e: BuffetEvento) => void; onNovo: (data: string) => void
+
+const isoDe = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+
+// Agenda do buffet no mesmo formato da Agenda dos espaços: calendário com
+// etiquetas na cor do espaço e, ao lado, os eventos do dia (ou do mês).
+function AgendaBuffet({ eventos, todos, diaSel, onDia, onMes, nomeEspaco, onAbrir, onNovo }: {
+  eventos: BuffetEvento[]; todos: BuffetEvento[]; diaSel: Date | null; onDia: (d: Date | null) => void; onMes: (mes: string) => void
+  nomeEspaco: (e: BuffetEvento) => string; onAbrir: (e: BuffetEvento) => void; onNovo: (data: string) => void
 }) {
-  const [ano, m] = mes.split('-').map(Number)
-  const primeiro = new Date(ano, m - 1, 1).getDay()
-  const dias = new Date(ano, m, 0).getDate()
-  const celulas: (number | null)[] = [...Array(primeiro).fill(null), ...Array.from({ length: dias }, (_, i) => i + 1)]
-  while (celulas.length % 7) celulas.push(null)
-  const hoje = hojeISO()
+  // O calendário navega sozinho; aqui só se filtra por espaço/busca (o mês vem dele).
+  const mesExibido = useCallback((m: Date) => onMes(isoDe(m).slice(0, 7)), [onMes])
+  const comoEvento = useMemo(() => todos.map(e => ({
+    id: e.id, cliente: e.nomeEvento ? `${e.clienteNome} — ${e.nomeEvento}` : e.clienteNome, espaco: nomeEspaco(e), data: e.dataEvento,
+    horaInicio: e.horaInicio ?? '', horaFim: e.horaFim ?? '', tipo: e.tipoEvento ?? '', status: e.status === 'cancelado' ? 'cancelado' : 'confirmado', valor: 0,
+  }) as unknown as Evento), [todos, nomeEspaco])
+  const idsFiltrados = new Set(eventos.map(e => e.id))
+  const visiveis = comoEvento.filter(e => idsFiltrados.has(e.id))
+  const dia = diaSel ? isoDe(diaSel) : null
+  const lista = (dia ? todos.filter(e => e.dataEvento === dia && idsFiltrados.has(e.id)) : eventos).slice().sort((a, b) => (a.dataEvento + (a.horaInicio ?? '')).localeCompare(b.dataEvento + (b.horaInicio ?? '')))
   return (
-    <div className="rounded-xl border border-app-border2/60 bg-app-surface overflow-hidden">
-      <div className="grid grid-cols-7 border-b border-app-border2/60 text-center text-[11px] font-semibold uppercase text-app-subtle">
-        {['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].map(d => <div key={d} className="py-1.5">{d}</div>)}
-      </div>
-      <div className="grid grid-cols-7">
-        {celulas.map((d, i) => {
-          if (d === null) return <div key={i} className="min-h-[92px] border-b border-r border-app-border2/40 bg-app-surface2/30" />
-          const data = `${mes}-${String(d).padStart(2, '0')}`
-          const doDia = eventos.filter(e => e.dataEvento === data)
-          return (
-            <div key={i} onClick={() => onNovo(data)} title="Clique para lançar um evento nesta data"
-              className="min-h-[92px] border-b border-r border-app-border2/40 p-1 cursor-pointer hover:bg-app-surface2/40">
-              <p className={`text-[11px] mb-0.5 ${data === hoje ? 'font-bold text-[#128C7E]' : 'text-app-subtle'}`}>{d}</p>
-              <div className="space-y-0.5">
-                {doDia.map(e => (
-                  <button key={e.id} onClick={ev => { ev.stopPropagation(); onAbrir(e) }}
-                    className={`w-full flex items-center gap-1 rounded px-1 py-0.5 text-left text-[11px] hover:bg-app-surface2 ${e.status === 'cancelado' ? 'line-through opacity-50' : ''}`}>
-                    <span className={`h-2 w-2 shrink-0 rounded-full ${corDe(e)}`} />
-                    <span className="truncate text-app-text">{e.horaInicio ? `${e.horaInicio} ` : ''}{e.clienteNome}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )
-        })}
+    <div className="grid grid-cols-1 xl:grid-cols-[1fr_360px] gap-4 items-start">
+      <CalendarView eventos={visiveis} selectedDate={diaSel} onDaySelect={onDia} onMonthChange={mesExibido} />
+      <div className="rounded-xl border border-app-border bg-app-surface p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold text-app-text">{dia ? formatDate(dia) : 'Eventos do mês'} <span className="text-app-subtle font-normal">({lista.length})</span></h3>
+          {dia && (
+            <button onClick={() => onNovo(dia)} className="flex items-center gap-1 rounded-lg bg-[#25D366] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#1fb955]">
+              <Plus className="h-3.5 w-3.5" /> Novo nesta data
+            </button>
+          )}
+        </div>
+        {lista.length === 0 ? (
+          <p className="text-xs text-app-subtle">{dia ? 'Nenhum buffet neste dia.' : 'Nenhum buffet neste mês.'}</p>
+        ) : (
+          <div className="space-y-1.5">
+            {lista.map(e => (
+              <button key={e.id} onClick={() => onAbrir(e)} className="w-full text-left rounded-lg border border-app-border2/60 p-2.5 hover:bg-app-surface2/40">
+                <p className="text-xs font-semibold text-app-text truncate">
+                  {!dia && <span className="text-app-subtle font-normal">{formatDate(e.dataEvento)} · </span>}{e.clienteNome}{e.nomeEvento ? ` — ${e.nomeEvento}` : ''}
+                </p>
+                <p className="text-[11px] text-app-muted mt-0.5">
+                  {[nomeEspaco(e), e.horaInicio && `${e.horaInicio}${e.horaFim ? `–${e.horaFim}` : ''}`, e.convidados && `${e.convidados} convidados`, e.tipoEvento].filter(Boolean).join(' · ')}
+                </p>
+                <span className={`mt-1 inline-block rounded-full border px-2 py-0.5 text-[10px] font-medium ${STATUS_EVENTO_CLASS[e.status]}`}>{STATUS_EVENTO_LABEL[e.status]}</span>
+              </button>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   )
