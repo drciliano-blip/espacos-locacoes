@@ -39,6 +39,11 @@ export interface BuffetEvento {
   local?: string
   convidados?: number
   valorContratado?: number
+  // Junto: cliente paga um total único; aluguel (fixo) é do espaço e o resto
+  // (valorContratado) é do buffet. Só informativo — não lança nada no espaço.
+  formaPagamento: 'separado' | 'junto'
+  valorTotalCliente?: number
+  valorAluguel?: number
   orcamentoId?: string
   comidas: string[]
   bebidas: string[]
@@ -88,7 +93,9 @@ function eventoFromRow(r: any): BuffetEvento {
     id: r.id, numero: r.numero, status: r.status, clienteNome: r.cliente_nome, nomeEvento: str(r.nome_evento),
     tipoEvento: str(r.tipo_evento), dataEvento: r.data_evento, horaInicio: str(r.hora_inicio)?.slice(0, 5), horaFim: str(r.hora_fim)?.slice(0, 5),
     espacoId: str(r.espaco_id), local: str(r.local), convidados: num(r.convidados),
-    valorContratado: num(r.valor_contratado), orcamentoId: str(r.orcamento_id),
+    valorContratado: num(r.valor_contratado),
+    formaPagamento: r.forma_pagamento === 'junto' ? 'junto' : 'separado', valorTotalCliente: num(r.valor_total_cliente), valorAluguel: num(r.valor_aluguel),
+    orcamentoId: str(r.orcamento_id),
     comidas: r.comidas ?? [], bebidas: r.bebidas ?? [], extras: r.extras ?? [],
     cardapioDetalhe: str(r.cardapio_detalhe), observacoes: str(r.observacoes), createdByNome: str(r.created_by_nome),
   }
@@ -110,7 +117,7 @@ function staffFromRow(r: any): BuffetStaff {
 function eventoToRow(e: Partial<EventoInput>) {
   const map: [keyof EventoInput, string][] = [
     ['status', 'status'], ['clienteNome', 'cliente_nome'], ['nomeEvento', 'nome_evento'], ['tipoEvento', 'tipo_evento'],
-    ['dataEvento', 'data_evento'], ['horaInicio', 'hora_inicio'], ['horaFim', 'hora_fim'], ['espacoId', 'espaco_id'], ['local', 'local'], ['convidados', 'convidados'], ['valorContratado', 'valor_contratado'],
+    ['dataEvento', 'data_evento'], ['horaInicio', 'hora_inicio'], ['horaFim', 'hora_fim'], ['espacoId', 'espaco_id'], ['local', 'local'], ['convidados', 'convidados'], ['valorContratado', 'valor_contratado'], ['formaPagamento', 'forma_pagamento'], ['valorTotalCliente', 'valor_total_cliente'], ['valorAluguel', 'valor_aluguel'],
     ['orcamentoId', 'orcamento_id'], ['comidas', 'comidas'], ['bebidas', 'bebidas'], ['extras', 'extras'],
     ['cardapioDetalhe', 'cardapio_detalhe'], ['observacoes', 'observacoes'],
   ]
@@ -208,4 +215,33 @@ export async function locacoesDoEspacoNoDia(espacoId: string, data: string): Pro
     cliente: r.cliente, nomeEvento: str(r.nome_evento), status: r.status,
     horaInicio: str(r.hora_inicio)?.slice(0, 5), horaFim: str(r.hora_fim)?.slice(0, 5),
   }))
+}
+
+export const MODELO_MINUTA_ID = 'modelo_minuta'
+
+// Gera a minuta do evento a partir do modelo do buffet (PDF) — mesmo gerador
+// das minutas dos espaços, com o contexto de buffet. Devolve o texto final.
+export async function gerarMinutaBuffet(fileId: string, variaveis: Record<string, string>, onProgresso?: (n: number) => void): Promise<string> {
+  const res = await fetch('/api/generate-contract-from-minuta', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fileId, variaveis, contexto: 'buffet' }),
+  })
+  if (!res.ok || (res.headers.get('content-type') ?? '').includes('application/json')) {
+    const data = await res.json().catch(() => ({}))
+    throw new Error(data.error ?? 'Erro ao gerar a minuta.')
+  }
+  const reader = res.body!.getReader()
+  const decoder = new TextDecoder()
+  let texto = ''
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    texto += decoder.decode(value, { stream: true })
+    onProgresso?.(texto.length)
+  }
+  texto += decoder.decode()
+  const i = texto.indexOf('\u0000ERRO:')
+  if (i >= 0) throw new Error(texto.slice(i + 6) || 'Erro ao gerar a minuta.')
+  if (!texto.trim()) throw new Error('A IA não retornou nenhum texto.')
+  return texto
 }

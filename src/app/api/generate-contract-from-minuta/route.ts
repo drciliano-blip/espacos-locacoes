@@ -13,7 +13,7 @@ export const maxDuration = 300
 // Marca de erro no meio do streaming (o status HTTP já foi enviado como 200).
 const MARCA_ERRO = '\u0000ERRO:'
 
-function buildPrompt(variaveis: Record<string, string>): string {
+function buildPrompt(variaveis: Record<string, string>, contexto?: string): string {
   const linhas = Object.entries(variaveis)
     .filter(([, v]) => v)
     .map(([k, v]) => `- ${k}: ${v}`)
@@ -21,7 +21,9 @@ function buildPrompt(variaveis: Record<string, string>): string {
 
   return `Este documento é uma minuta real de contrato usada pela empresa. Gere a versão final do contrato, preenchendo os dados abaixo nos campos correspondentes, MANTENDO integralmente a estrutura, cláusulas e linguagem jurídica original do documento — não invente cláusulas novas nem resuma o texto original.
 
-ATENÇÃO: a minuta pode ser um contrato já preenchido de um evento anterior, servindo de modelo. Nesse caso, TODOS os dados específicos daquele evento (nomes e documentos da contratante/cessionária, endereços, datas, horários de montagem/evento/desmontagem, número de pessoas, valores, parcelas e vencimentos) devem ser trocados pelos dados abaixo — inclusive em tabelas e cronogramas. Os dados da empresa dona do espaço (CEDENTE) permanecem como estão, salvo se informados abaixo.
+ATENÇÃO: a minuta pode ser um contrato já preenchido de um evento anterior, servindo de modelo. Nesse caso, TODOS os dados específicos daquele evento (nomes e documentos da contratante/cessionária, endereços, datas, horários de montagem/evento/desmontagem, número de pessoas, valores, parcelas e vencimentos) devem ser trocados pelos dados abaixo — inclusive em tabelas e cronogramas. ${contexto === 'buffet'
+  ? 'Este é um contrato de BUFFET (prestação de serviço de alimentação e bebidas), separado do contrato de locação do espaço. Os dados da empresa de buffet (CONTRATADA) permanecem como estão, salvo se informados abaixo. Se for informado o aluguel do espaço, deixe explícito que esse valor é do espaço e que o restante do total pago pelo cliente é do buffet.'
+  : 'Os dados da empresa dona do espaço (CEDENTE) permanecem como estão, salvo se informados abaixo.'}
 
 Dados para preencher:
 ${linhas}
@@ -35,7 +37,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'ANTHROPIC_API_KEY não configurada no servidor.' }, { status: 500 })
   }
 
-  const { fileId, variaveis } = await request.json() as { fileId?: string; variaveis?: Record<string, string> }
+  const { fileId, variaveis, contexto } = await request.json() as { fileId?: string; variaveis?: Record<string, string>; contexto?: string }
   if (!fileId) {
     return NextResponse.json({ error: 'fileId é obrigatório.' }, { status: 400 })
   }
@@ -79,7 +81,7 @@ export async function POST(request: Request) {
               role: 'user',
               content: [
                 { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: base64 } },
-                { type: 'text', text: buildPrompt(variaveis ?? {}) },
+                { type: 'text', text: buildPrompt(variaveis ?? {}, contexto) },
               ],
             },
           ],

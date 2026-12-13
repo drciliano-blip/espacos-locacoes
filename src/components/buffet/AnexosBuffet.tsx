@@ -5,8 +5,10 @@
 // separados dos documentos da locação do espaço.
 
 import { useEffect, useRef, useState } from 'react'
-import { Paperclip, Eye, Download, Trash2 } from 'lucide-react'
+import { Paperclip, Eye, Download, Trash2, FileSignature } from 'lucide-react'
 import { formatDate, mensagemDeErro } from '@/lib/utils'
+import { gerarPdfFile } from '@/lib/pdf-from-text'
+import { MODELO_MINUTA_ID, gerarMinutaBuffet } from '@/lib/buffet-eventos'
 import { deleteFile, downloadFile, formatFileSize, getFiles, saveFile, viewFile, type StoredFile } from '@/lib/file-storage'
 
 export const CATEGORIAS_ANEXO: Record<string, string> = {
@@ -19,7 +21,12 @@ export const CATEGORIAS_ANEXO: Record<string, string> = {
 const ACCEPT = '.pdf,.png,.jpg,.jpeg,.xlsx,.xls,.doc,.docx,.txt'
 const MAX_MB = 20
 
-export default function AnexosBuffet({ eventoId, nomeEvento, podeExcluir }: { eventoId: string; nomeEvento: string; podeExcluir: boolean }) {
+export default function AnexosBuffet({ eventoId, nomeEvento, podeExcluir, variaveis }: {
+  eventoId: string; nomeEvento: string; podeExcluir: boolean; variaveis?: Record<string, string>
+}) {
+  const [modelos, setModelos] = useState<StoredFile[]>([])
+  const [modeloId, setModeloId] = useState('')
+  const [gerando, setGerando] = useState<number | null>(null)
   const [files, setFiles] = useState<StoredFile[]>([])
   const [loading, setLoading] = useState(true)
   const [categoria, setCategoria] = useState('minuta')
@@ -33,8 +40,28 @@ export default function AnexosBuffet({ eventoId, nomeEvento, podeExcluir }: { ev
       .then(f => { if (vivo) setFiles(f) })
       .catch(e => { if (vivo) setErro(mensagemDeErro(e, 'Não foi possível carregar os documentos.')) })
       .finally(() => { if (vivo) setLoading(false) })
+    getFiles({ module: 'buffet', entityId: MODELO_MINUTA_ID })
+      .then(m => { if (vivo) { setModelos(m); setModeloId(m[0]?.id ?? '') } })
+      .catch(() => {})
     return () => { vivo = false }
   }, [eventoId])
+
+  async function gerarMinuta() {
+    if (!modeloId || !variaveis) return
+    setGerando(0)
+    setErro(null)
+    try {
+      const texto = await gerarMinutaBuffet(modeloId, variaveis, n => setGerando(n))
+      const pdf = await gerarPdfFile(texto, `minuta-buffet-${nomeEvento.replace(/[^\w]+/g, '-').toLowerCase()}.pdf`)
+      const salvo = await saveFile(pdf, { module: 'buffet', entityId: eventoId, entityName: nomeEvento, categoria: 'minuta' })
+      setFiles(prev => [salvo, ...prev])
+      viewFile(salvo.id)
+    } catch (err) {
+      setErro(mensagemDeErro(err, 'Não foi possível gerar a minuta.'))
+    } finally {
+      setGerando(null)
+    }
+  }
 
   async function enviar(e: React.ChangeEvent<HTMLInputElement>) {
     const lista = Array.from(e.target.files ?? [])
@@ -84,6 +111,28 @@ export default function AnexosBuffet({ eventoId, nomeEvento, podeExcluir }: { ev
           </button>
         </div>
       </div>
+      {variaveis && (
+        <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-app-border2/60 bg-app-surface2/30 px-3 py-2 text-xs">
+          {modelos.length === 0 ? (
+            <span className="text-app-subtle">Para gerar a minuta automaticamente, cadastre o modelo (PDF) em &quot;Cadastros e tabelas&quot; → Modelo de minuta do buffet.</span>
+          ) : (
+            <>
+              <span className="text-app-subtle">Gerar minuta com os dados deste evento:</span>
+              {modelos.length > 1 && (
+                <select value={modeloId} onChange={e => setModeloId(e.target.value)} className="rounded-lg border border-app-border2 bg-app-surface px-2 py-1 text-xs text-app-text cursor-pointer">
+                  {modelos.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
+                </select>
+              )}
+              <button onClick={gerarMinuta} disabled={gerando !== null}
+                className="flex items-center gap-1.5 rounded-lg bg-[#25D366] px-3 py-1.5 font-semibold text-white hover:bg-[#1fb955] disabled:opacity-60">
+                <FileSignature className="h-3.5 w-3.5" />
+                {gerando === null ? 'Gerar minuta' : `Gerando… ${gerando > 0 ? `${Math.round(gerando / 1000)} mil caracteres` : '(leva cerca de 1 minuto)'}`}
+              </button>
+              <span className="text-[11px] text-app-subtle">Salve os dados antes de gerar. Confira a minuta antes de enviar ao cliente.</span>
+            </>
+          )}
+        </div>
+      )}
       {erro && <p className="text-xs text-red-500">{erro}</p>}
       {loading ? <p className="text-xs text-app-subtle">Carregando…</p> : files.length === 0 ? (
         <p className="rounded-xl border border-dashed border-app-border2 p-3 text-center text-xs text-app-subtle">

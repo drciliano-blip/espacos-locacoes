@@ -6,6 +6,7 @@
 // só admin/financeiro alteram — operador vê, mas não muda preço de tabela.
 // Opção nunca é apagada (pode estar em orçamentos antigos): só desativada.
 
+import ModeloMinutaBuffet from './ModeloMinutaBuffet'
 import { useState } from 'react'
 import { Plus, Check, Pencil, X } from 'lucide-react'
 import { formatCurrency, mensagemDeErro, parseCurrencyBR } from '@/lib/utils'
@@ -32,6 +33,8 @@ export default function CadastrosBuffet({ opcoes, tabelas, podeEditarPrecos, onM
   return (
     <div className="space-y-6">
       {erro && <p className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-600">{erro}</p>}
+
+      <ModeloMinutaBuffet podeEditar={podeEditarPrecos} />
 
       <section className="space-y-3">
         <h2 className="text-sm font-semibold text-app-text">Opções do orçamento</h2>

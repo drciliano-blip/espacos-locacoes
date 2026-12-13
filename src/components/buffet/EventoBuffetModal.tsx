@@ -18,6 +18,28 @@ import AnexosBuffet from './AnexosBuffet'
 
 const inputCls = 'w-full rounded-lg border border-app-border2 bg-app-surface2 px-2.5 py-1.5 text-sm text-app-text focus:outline-none'
 const OUTRO = 'outro'
+
+// Dados do evento que a IA troca no modelo de minuta do buffet.
+function variaveisMinuta(e: BuffetEvento, espacoNome?: string): Record<string, string> {
+  const v = (x?: number) => (x === undefined ? '' : formatCurrency(x))
+  return {
+    'Contratante (cliente)': e.clienteNome,
+    'Nome do evento': e.nomeEvento ?? '',
+    'Tipo de evento': e.tipoEvento ?? '',
+    'Data do evento': formatDate(e.dataEvento),
+    'Horário': e.horaInicio ? `${e.horaInicio}${e.horaFim ? ` às ${e.horaFim}` : ''}` : '',
+    'Local do evento': espacoNome ?? e.local ?? '',
+    'Número de convidados': e.convidados ? String(e.convidados) : '',
+    'Comidas': e.comidas.join(', '),
+    'Bebidas': e.bebidas.join(', '),
+    'Extras e serviços': e.extras.join(', '),
+    'Detalhe do cardápio': e.cardapioDetalhe ?? '',
+    'Forma de pagamento': e.formaPagamento === 'junto' ? 'Pagamento único junto com o aluguel do espaço' : 'Pagamento separado do aluguel do espaço',
+    'Valor total pago pelo cliente': e.formaPagamento === 'junto' ? v(e.valorTotalCliente) : '',
+    'Aluguel do espaço (valor fixo, do espaço)': e.formaPagamento === 'junto' ? v(e.valorAluguel) : '',
+    'Valor do buffet': v(e.valorContratado),
+  }
+}
 const moeda = (v?: number) => (v === undefined ? '' : formatCurrency(v).replace(/^R\$\s*/, ''))
 
 function Campo({ label, obrig, erro, children, className }: { label: string; obrig?: boolean; erro?: boolean; children: React.ReactNode; className?: string }) {
@@ -32,14 +54,15 @@ function Campo({ label, obrig, erro, children, className }: { label: string; obr
 interface FormEvento {
   status: StatusEventoBuffet; clienteNome: string; nomeEvento: string; tipoEvento: string; dataEvento: string; horaInicio: string; horaFim: string
   espacoId: string; local: string
-  convidados: string; valorContratado: string; orcamentoId: string; comidas: string[]; bebidas: string[]; extras: string[]
+  convidados: string; valorContratado: string; formaPagamento: 'separado' | 'junto'; valorTotalCliente: string; valorAluguel: string; orcamentoId: string; comidas: string[]; bebidas: string[]; extras: string[]
   cardapioDetalhe: string; observacoes: string
 }
 const formEvento = (e?: Partial<BuffetEvento>): FormEvento => ({
   status: e?.status ?? 'confirmado', clienteNome: e?.clienteNome ?? '', nomeEvento: e?.nomeEvento ?? '', tipoEvento: e?.tipoEvento ?? '',
   dataEvento: e?.dataEvento ?? '', horaInicio: e?.horaInicio ?? '', horaFim: e?.horaFim ?? '',
   espacoId: e?.espacoId ?? (e && !e.espacoId && e.local ? OUTRO : ''), local: e?.espacoId ? '' : (e?.local ?? ''), convidados: e?.convidados ? String(e.convidados) : '',
-  valorContratado: moeda(e?.valorContratado), orcamentoId: e?.orcamentoId ?? '', comidas: e?.comidas ?? [], bebidas: e?.bebidas ?? [],
+  valorContratado: moeda(e?.valorContratado), formaPagamento: e?.formaPagamento ?? 'separado',
+  valorTotalCliente: moeda(e?.valorTotalCliente), valorAluguel: moeda(e?.valorAluguel), orcamentoId: e?.orcamentoId ?? '', comidas: e?.comidas ?? [], bebidas: e?.bebidas ?? [],
   extras: e?.extras ?? [], cardapioDetalhe: e?.cardapioDetalhe ?? '', observacoes: e?.observacoes ?? '',
 })
 
@@ -73,8 +96,12 @@ export default function EventoBuffetModal({ evento, eventos = [], dataInicial, o
   const aprovados = orcamentos.filter(o => o.status === 'aprovado')
   const resumo = useMemo(() => (atual ? resumirEvento(atual.id, lancamentos, staff) : undefined), [atual, lancamentos, staff])
 
-  const errors = { clienteNome: !f.clienteNome.trim(), dataEvento: !f.dataEvento }
   const espacoReal = f.espacoId && f.espacoId !== OUTRO ? f.espacoId : ''
+  const junto = f.formaPagamento === 'junto'
+  const totalCli = f.valorTotalCliente ? parseCurrencyBR(f.valorTotalCliente) : undefined
+  const aluguel = f.valorAluguel ? parseCurrencyBR(f.valorAluguel) : undefined
+  const parteBuffet = junto && totalCli !== undefined ? Math.round((totalCli - (aluguel ?? 0)) * 100) / 100 : undefined
+  const errors = { clienteNome: !f.clienteNome.trim(), dataEvento: !f.dataEvento, divisao: junto && parteBuffet !== undefined && parteBuffet < 0 }
 
   // Locação do espaço no mesmo dia (agenda dos espaços) e outro buffet no mesmo espaço/dia.
   useEffect(() => {
@@ -118,7 +145,8 @@ export default function EventoBuffetModal({ evento, eventos = [], dataInicial, o
         dataEvento: f.dataEvento, horaInicio: f.horaInicio || undefined, horaFim: f.horaFim || undefined,
         espacoId: espacoReal || undefined,
         local: espacoReal ? espacosConfig.find(e => e.id === espacoReal)?.nome : (f.local.trim() || undefined), convidados: parseInt(f.convidados, 10) || undefined,
-        valorContratado: f.valorContratado ? parseCurrencyBR(f.valorContratado) : undefined, orcamentoId: f.orcamentoId || undefined,
+        valorContratado: junto ? parteBuffet : (f.valorContratado ? parseCurrencyBR(f.valorContratado) : undefined),
+        formaPagamento: f.formaPagamento, valorTotalCliente: junto ? totalCli : undefined, valorAluguel: junto ? aluguel : undefined, orcamentoId: f.orcamentoId || undefined,
         comidas: f.comidas, bebidas: f.bebidas, extras: f.extras,
         cardapioDetalhe: f.cardapioDetalhe.trim() || undefined, observacoes: f.observacoes.trim() || undefined,
       }
@@ -232,7 +260,26 @@ export default function EventoBuffetModal({ evento, eventos = [], dataInicial, o
                 </select>
               </Campo>
               <Campo label="Convidados"><input className={inputCls} inputMode="numeric" value={f.convidados} onChange={e => set('convidados', e.target.value.replace(/\D/g, ''))} /></Campo>
-              <Campo label="Valor contratado (R$)"><input className={inputCls} inputMode="decimal" placeholder="0,00" value={f.valorContratado} onChange={e => set('valorContratado', e.target.value)} /></Campo>
+              <Campo label="Pagamento do cliente">
+                <select className={`${inputCls} cursor-pointer`} value={f.formaPagamento} onChange={e => set('formaPagamento', e.target.value as 'separado' | 'junto')}>
+                  <option value="separado">Separado do aluguel</option>
+                  <option value="junto">Junto com o aluguel</option>
+                </select>
+              </Campo>
+              {junto ? (
+                <>
+                  <Campo label="Total pago pelo cliente (R$)"><input className={inputCls} inputMode="decimal" placeholder="0,00" value={f.valorTotalCliente} onChange={e => set('valorTotalCliente', e.target.value)} /></Campo>
+                  <Campo label="Aluguel do espaço (R$)"><input className={inputCls} inputMode="decimal" placeholder="0,00" value={f.valorAluguel} onChange={e => set('valorAluguel', e.target.value)} /></Campo>
+                  <Campo label="Parte do buffet (R$)" erro={submitted && errors.divisao}>
+                    <div className={`${inputCls} bg-app-surface2/40 font-semibold ${parteBuffet !== undefined && parteBuffet < 0 ? 'text-red-500' : ''}`}>{parteBuffet !== undefined ? formatCurrency(parteBuffet) : '—'}</div>
+                  </Campo>
+                  <p className="col-span-2 sm:col-span-4 -mt-1 text-[11px] text-app-subtle">
+                    Total do contrato menos o aluguel fixo = parte do buffet. O aluguel é do espaço e não entra no resultado do buffet. Se o dinheiro cair na conta do espaço, lance no espaço o repasse ao buffet.
+                  </p>
+                </>
+              ) : (
+                <Campo label="Valor do buffet (R$)"><input className={inputCls} inputMode="decimal" placeholder="0,00" value={f.valorContratado} onChange={e => set('valorContratado', e.target.value)} /></Campo>
+              )}
               <Campo label="Situação">
                 <select className={`${inputCls} cursor-pointer`} value={f.status} onChange={e => set('status', e.target.value as StatusEventoBuffet)}>
                   {(Object.keys(STATUS_EVENTO_LABEL) as StatusEventoBuffet[]).map(s => <option key={s} value={s}>{STATUS_EVENTO_LABEL[s]}</option>)}
@@ -251,7 +298,7 @@ export default function EventoBuffetModal({ evento, eventos = [], dataInicial, o
             </Campo>
             <Campo label="Observações"><textarea rows={2} className={`${inputCls} resize-none`} value={f.observacoes} onChange={e => set('observacoes', e.target.value)} /></Campo>
             {erro && <p className="text-sm text-red-500">{erro}</p>}
-            {submitted && Object.values(errors).some(Boolean) && <p className="text-xs text-red-500">Preencha cliente e data.</p>}
+            {submitted && Object.values(errors).some(Boolean) && <p className="text-xs text-red-500">{errors.divisao ? 'O aluguel não pode ser maior que o total do cliente.' : 'Preencha cliente e data.'}</p>}
             <div className="flex justify-end">
               <button onClick={salvarDados} disabled={saving} className="flex items-center gap-1.5 rounded-lg bg-[#25D366] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1fb955] disabled:opacity-60">
                 <Save className="h-4 w-4" /> {saving ? 'Salvando…' : atual ? 'Salvar dados e menu' : 'Criar evento'}
@@ -265,7 +312,8 @@ export default function EventoBuffetModal({ evento, eventos = [], dataInicial, o
                 podeExcluir={podeExcluir} onSalvo={onLancamento} onExcluido={onLancamentoExcluido} />
               <SecaoLancamentos tipo="saida" evento={atual} lista={lancamentos.filter(l => l.eventoId === atual.id && l.tipo === 'saida')}
                 podeExcluir={podeExcluir} onSalvo={onLancamento} onExcluido={onLancamentoExcluido} />
-              <AnexosBuffet eventoId={atual.id} nomeEvento={`Buffet nº ${atual.numero} · ${atual.clienteNome}`} podeExcluir={podeExcluir} />
+              <AnexosBuffet eventoId={atual.id} nomeEvento={`Buffet nº ${atual.numero} · ${atual.clienteNome}`} podeExcluir={podeExcluir}
+                variaveis={variaveisMinuta(atual, espacosConfig.find(e => e.id === atual.espacoId)?.nome)} />
               <SecaoStaff evento={atual} lista={staff.filter(s => s.eventoId === atual.id)} podeExcluir={podeExcluir} onSalvo={onStaff} onExcluido={onStaffExcluido} />
             </>
           ) : (
